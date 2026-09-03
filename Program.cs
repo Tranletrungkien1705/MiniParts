@@ -131,6 +131,31 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
+// Import phụ tùng thật từ DB nguồn (dedupe theo Sku)
+app.MapPost("/api/import/parts", async (List<ImportPartDto> rows, AppDbContext db) =>
+{
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu import." });
+    int added = 0, skipped = 0;
+    var orgId = TenantContext.DefaultOrgId;
+    var existSkus = db.Parts.Where(p => p.OrgId == orgId).Select(p => p.Sku).ToHashSet();
+    foreach (var row in rows)
+    {
+        if (string.IsNullOrWhiteSpace(row.Sku)) { skipped++; continue; }
+        if (existSkus.Contains(row.Sku.Trim())) { skipped++; continue; }
+        db.Parts.Add(new Part
+        {
+            OrgId = orgId, Sku = row.Sku.Trim(),
+            Name = row.Name?.Trim() ?? row.Sku.Trim(),
+            Unit = row.Unit?.Trim() ?? "Cái",
+            Price = row.Price, StockQty = row.StockQty
+        });
+        added++;
+    }
+    await db.SaveChangesAsync();
+    return Results.Ok(new { added, skipped, total = added + skipped });
+});
+
 app.Run();
 
 record RegisterOrgDto(string Name);
+record ImportPartDto(string? Sku, string? Name, string? Unit, decimal Price, int StockQty);
