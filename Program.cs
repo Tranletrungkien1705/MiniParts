@@ -57,6 +57,27 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
     roles = u.FindAll("role").Select(c => c.Value)
 })).RequireAuthorization();
 
+app.MapGet("/api/auth/sso-token", async (string? sub, string? name, string? role) =>
+{
+    if (!ssoAuthority.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase)
+        && !ssoAuthority.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase))
+        return Results.NotFound(new { error = "Chỉ hỗ trợ SSO cục bộ." });
+    try
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        var uSub = Uri.EscapeDataString(string.IsNullOrWhiteSpace(sub) ? "kien" : sub.Trim());
+        var uName = Uri.EscapeDataString(string.IsNullOrWhiteSpace(name) ? "Kien" : name.Trim());
+        var uRole = Uri.EscapeDataString(string.IsNullOrWhiteSpace(role) ? "admin" : role.Trim());
+        var tok = (await http.GetStringAsync($"{ssoAuthority.TrimEnd('/')}/token?sub={uSub}&name={uName}&role={uRole}&raw=1")).Trim();
+        if (string.IsNullOrWhiteSpace(tok)) return Results.Problem("SSO trả về token rỗng.");
+        return Results.Ok(new { access_token = tok, token_type = "Bearer", authority = ssoAuthority });
+    }
+    catch (Exception ex)
+    {
+        return Results.Json(new { error = $"Không kết nối được SSO ({ssoAuthority}): {ex.Message}" }, statusCode: 502);
+    }
+}).AllowAnonymous();
+
 app.Use(async (ctx, next) =>
 {
     var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
@@ -75,21 +96,64 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/healthz", () => "ok");
 
-// ===== Catalog phụ tùng =====
+// ===== Catalog phụ tùng & Thẻ kho =====
 app.MapPost("/api/parts", async (AddPartDto dto, IPartsService svc) =>
 {
     if (string.IsNullOrWhiteSpace(dto.Sku) || string.IsNullOrWhiteSpace(dto.Name))
         return Results.BadRequest(new { error = "Cần Sku và Name." });
-    return Results.Ok(await svc.AddPartAsync(dto));
+    try { return Results.Ok(await svc.AddPartAsync(dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
-app.MapGet("/api/parts", async (IPartsService svc, string? q) => Results.Ok(await svc.ListPartsAsync(q))).RequireAuthorization();
+app.MapGet("/api/parts", async (IPartsService svc, string? q, string? category, bool? lowStockOnly) =>
+    Results.Ok(await svc.ListPartsAsync(q, category, lowStockOnly))).RequireAuthorization();
+
+app.MapGet("/api/parts/reorder-alerts", async (IPartsService svc) =>
+    Results.Ok(await svc.ReorderAlertsAsync())).RequireAuthorization();
+
+app.MapGet("/api/parts/{sku}", async (string sku, IPartsService svc) =>
+{
+    var r = await svc.PartDetailAsync(sku);
+    return r is null ? Results.NotFound(new { sku }) : Results.Ok(r);
+}).RequireAuthorization();
 
 app.MapPost("/api/parts/{sku}/stock", async (string sku, AdjustStockDto dto, IPartsService svc) =>
 {
-    var r = await svc.AdjustStockAsync(sku, dto.Delta);
-    return r is null ? Results.NotFound(new { sku }) : Results.Ok(r);
+    try
+    {
+        var r = await svc.AdjustStockAsync(sku, dto.Delta, dto.RefNo, dto.Note);
+        return r is null ? Results.NotFound(new { sku }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
+
+app.MapPost("/api/parts/{sku}/stock-in", async (string sku, StockTxDto dto, IPartsService svc) =>
+{
+    try
+    {
+        var r = await svc.StockInAsync(sku, dto);
+        return r is null ? Results.NotFound(new { sku }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+
+app.MapPost("/api/parts/{sku}/stock-out", async (string sku, StockTxDto dto, IPartsService svc) =>
+{
+    try
+    {
+        var r = await svc.StockOutAsync(sku, dto);
+        return r is null ? Results.NotFound(new { sku }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+
+app.MapGet("/api/parts/{sku}/stock-card", async (string sku, IPartsService svc, int? take) =>
+    Results.Ok(await svc.StockCardAsync(sku, take ?? 100))).RequireAuthorization();
+
+app.MapGet("/api/stock-card", async (IPartsService svc, string? sku, int? take) =>
+    Results.Ok(await svc.StockCardAsync(sku, take ?? 100))).RequireAuthorization();
+
+app.MapGet("/api/stats", async (IPartsService svc) => Results.Ok(await svc.StatsAsync())).RequireAuthorization();
 
 // ===== Đơn đặt phụ tùng (B2B đại lý) =====
 app.MapPost("/api/orders", async (CreateOrderDto dto, IPartsService svc) =>
@@ -113,6 +177,16 @@ app.MapPost("/api/orders/{orderNo}/ship", async (string orderNo, IPartsService s
 {
     var r = await svc.ShipOrderAsync(orderNo);
     return r is null ? Results.NotFound(new { orderNo, error = "Đơn chưa xác nhận hoặc không tồn tại." }) : Results.Ok(r);
+}).RequireAuthorization();
+
+app.MapPost("/api/orders/{orderNo}/cancel", async (string orderNo, IPartsService svc) =>
+{
+    try
+    {
+        var r = await svc.CancelOrderAsync(orderNo);
+        return r is null ? Results.NotFound(new { orderNo }) : Results.Ok(r);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 
 app.MapGet("/api/orders", async (IPartsService svc, string? status, string? dealer) =>
