@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -25,8 +26,10 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IPartsService, PartsService>();
+builder.Services.AddHttpClient();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
     o.Authority = ssoAuthority;
@@ -35,6 +38,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     {
         ValidateIssuer = true, ValidIssuer = ssoAuthority,
         ValidateAudience = false, ValidateLifetime = true, NameClaimType = "name", RoleClaimType = "role"
+    };
+    o.Events = new JwtBearerEvents
+    {
+        OnMessageReceived = ctx =>
+        {
+            if (string.IsNullOrEmpty(ctx.Token) && ctx.Request.Cookies.TryGetValue("vc_access_token", out var cookieToken))
+                ctx.Token = cookieToken;
+            return Task.CompletedTask;
+        }
     };
 });
 builder.Services.AddAuthorization();
@@ -57,25 +69,95 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
     roles = u.FindAll("role").Select(c => c.Value)
 })).RequireAuthorization();
 
-app.MapGet("/api/auth/sso-token", async (string? sub, string? name, string? role) =>
+app.MapPost("/api/auth/login", async (LoginDto dto, HttpContext ctx, IHttpClientFactory httpFactory) =>
 {
-    if (!ssoAuthority.StartsWith("http://127.0.0.1", StringComparison.OrdinalIgnoreCase)
-        && !ssoAuthority.StartsWith("http://localhost", StringComparison.OrdinalIgnoreCase))
-        return Results.NotFound(new { error = "Chỉ hỗ trợ SSO cục bộ." });
+    if (string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.Password))
+        return Results.BadRequest(new { error = "Vui lòng nhập đầy đủ email và mật khẩu." });
+
+    var email = dto.Email.Trim();
+    var tokenUrl = $"{ssoAuthority.TrimEnd('/')}/oauth/token";
+    HttpResponseMessage? resp = null;
+    string body = "";
+    Exception? lastEx = null;
+
+    for (var attempt = 0; attempt < 2; attempt++)
+    {
+        try
+        {
+            var client = httpFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(35);
+            using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "password",
+                ["username"] = email,
+                ["password"] = dto.Password,
+                ["client_id"] = "fleet-service",
+                ["client_secret"] = ssoClientSecret,
+                ["scope"] = "openid profile email roles api"
+            });
+            resp = await client.PostAsync(tokenUrl, form, ctx.RequestAborted);
+            body = await resp.Content.ReadAsStringAsync(ctx.RequestAborted);
+            if ((int)resp.StatusCode < 500) break;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            lastEx = ex;
+        }
+        if (attempt == 0) await Task.Delay(2000, ctx.RequestAborted);
+    }
+
+    if (resp is null)
+        return Results.Json(new { error = $"Không kết nối được máy chủ xác thực SSO: {lastEx?.Message}" }, statusCode: 502);
+
+    if (!resp.IsSuccessStatusCode)
+        return Results.Json(new { error = "Sai email hoặc mật khẩu." }, statusCode: 401);
+
+    string? accessToken = null;
     try
     {
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-        var uSub = Uri.EscapeDataString(string.IsNullOrWhiteSpace(sub) ? "kien" : sub.Trim());
-        var uName = Uri.EscapeDataString(string.IsNullOrWhiteSpace(name) ? "Kien" : name.Trim());
-        var uRole = Uri.EscapeDataString(string.IsNullOrWhiteSpace(role) ? "admin" : role.Trim());
-        var tok = (await http.GetStringAsync($"{ssoAuthority.TrimEnd('/')}/token?sub={uSub}&name={uName}&role={uRole}&raw=1")).Trim();
-        if (string.IsNullOrWhiteSpace(tok)) return Results.Problem("SSO trả về token rỗng.");
-        return Results.Ok(new { access_token = tok, token_type = "Bearer", authority = ssoAuthority });
+        using var doc = JsonDocument.Parse(body);
+        if (doc.RootElement.TryGetProperty("access_token", out var tokEl))
+            accessToken = tokEl.GetString();
     }
-    catch (Exception ex)
+    catch { }
+
+    if (string.IsNullOrWhiteSpace(accessToken))
+        return Results.Json(new { error = "Sai email hoặc mật khẩu." }, statusCode: 401);
+
+    ctx.Response.Cookies.Append("vc_access_token", accessToken, new CookieOptions
     {
-        return Results.Json(new { error = $"Không kết nối được SSO ({ssoAuthority}): {ex.Message}" }, statusCode: 502);
-    }
+        HttpOnly = true,
+        SameSite = SameSiteMode.Lax,
+        Secure = ctx.Request.IsHttps,
+        Expires = DateTimeOffset.UtcNow.AddHours(8),
+        Path = "/"
+    });
+
+    return Results.Ok(new { access_token = accessToken, token_type = "Bearer", email });
+}).AllowAnonymous();
+
+app.MapPost("/api/auth/logout", (HttpContext ctx) =>
+{
+    ctx.Response.Cookies.Delete("vc_access_token", new CookieOptions
+    {
+        HttpOnly = true,
+        SameSite = SameSiteMode.Lax,
+        Secure = ctx.Request.IsHttps,
+        Path = "/"
+    });
+    return Results.Ok(new { ok = true });
+}).AllowAnonymous();
+
+app.MapGet("/api/auth/session", (ClaimsPrincipal u) =>
+{
+    var auth = u.Identity?.IsAuthenticated == true;
+    return Results.Ok(new
+    {
+        authenticated = auth,
+        name = auth ? (u.Identity?.Name ?? u.FindFirst("name")?.Value ?? u.FindFirst("email")?.Value) : null,
+        email = auth ? u.FindFirst("email")?.Value : null,
+        roles = auth ? u.FindAll("role").Select(c => c.Value).ToArray() : Array.Empty<string>()
+    });
 }).AllowAnonymous();
 
 app.Use(async (ctx, next) =>
@@ -232,5 +314,6 @@ app.MapPost("/api/import/parts", async (List<ImportPartDto> rows, AppDbContext d
 
 app.Run();
 
+record LoginDto(string? Email, string? Password);
 record RegisterOrgDto(string Name);
 record ImportPartDto(string? Sku, string? Name, string? Unit, decimal Price, int StockQty);

@@ -91,7 +91,9 @@ public sealed class PartsService(AppDbContext db, ITenantContext tenant) : IPart
         if (!string.IsNullOrWhiteSpace(q))
         {
             var kw = $"%{q.Trim()}%";
-            query = query.Where(p => EF.Functions.Like(p.Sku, kw) || EF.Functions.Like(p.Name, kw) || (p.OemCode != null && EF.Functions.Like(p.OemCode, kw)));
+            query = db.Database.IsNpgsql()
+                ? query.Where(p => EF.Functions.ILike(p.Sku, kw) || EF.Functions.ILike(p.Name, kw) || (p.OemCode != null && EF.Functions.ILike(p.OemCode, kw)))
+                : query.Where(p => EF.Functions.Like(p.Sku, kw) || EF.Functions.Like(p.Name, kw) || (p.OemCode != null && EF.Functions.Like(p.OemCode, kw)));
         }
         if (!string.IsNullOrWhiteSpace(category)) query = query.Where(p => p.Category == category.Trim());
         if (lowStockOnly == true) query = query.Where(p => p.StockQty <= p.MinStock);
