@@ -420,6 +420,39 @@
     return data;
   }
 
+  async function downloadExport(url, fallbackName, opts = {}) {
+    const headers = { 'X-Api-Key': localStorage.getItem('miniparts_apikey') || 'demo-parts' };
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    const res = await fetch(url, {
+      method: opts.method || 'GET',
+      credentials: 'same-origin',
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+    });
+    if (res.status === 401) {
+      state.session = { authenticated: false, name: null, email: null, roles: [] };
+      updateAuthBtn();
+      openLoginModal('Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại.');
+      throw new Error('AUTH_REQUIRED');
+    }
+    if (!res.ok) {
+      const errTxt = await res.text();
+      let msg = `Xuất tệp thất bại (HTTP ${res.status})`;
+      try { const j = JSON.parse(errTxt); if (j?.error) msg = j.error; } catch {}
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = blobUrl;
+    a.download = fallbackName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    flash(true, `Đã tải xuống ${fallbackName}.`);
+  }
+
   function renderShell() {
     document.getElementById('topTabs').innerHTML = MODULES.map(m => `<button type="button" class="vc-top-tab ${state.tab === m.key ? 'active' : ''}" data-tab="${m.key}">${esc(m.label)}</button>`).join('');
     document.querySelectorAll('#topTabs .vc-top-tab').forEach(b => { b.onclick = () => switchTab(b.dataset.tab); });
@@ -500,7 +533,9 @@
   }
 
   async function pageDashboard(ws) {
-    document.getElementById('subbarActions').innerHTML = `<button class="btn sm" id="btnDashNewPart">+ Thêm phụ tùng OEM</button><button class="btn ghost sm" id="btnDashAlerts">Xem cảnh báo tồn →</button>`;
+    document.getElementById('subbarActions').innerHTML = `<button class="btn ghost sm" id="btnDashXlsx">Xuất Excel (.xlsx)</button><button class="btn ghost sm" id="btnDashPdf">In / Tải PDF</button><button class="btn sm" id="btnDashNewPart">+ Thêm phụ tùng OEM</button><button class="btn ghost sm" id="btnDashAlerts">Xem cảnh báo tồn →</button>`;
+    document.getElementById('btnDashXlsx').onclick = () => downloadExport('/api/v1/export/parts.xlsx', 'phu-tung-ton-kho.xlsx').catch(e => { if (e.message !== 'AUTH_REQUIRED') flash(false, e.message); });
+    document.getElementById('btnDashPdf').onclick = () => downloadExport('/api/v1/export/parts.pdf', 'bang-gia-ton-kho-phu-tung.pdf').catch(e => { if (e.message !== 'AUTH_REQUIRED') flash(false, e.message); });
     document.getElementById('btnDashNewPart').onclick = () => openNewPartModal(() => renderPage());
     document.getElementById('btnDashAlerts').onclick = () => jumpTo('catalog', 'alerts');
 
@@ -557,16 +592,42 @@
   }
 
   async function pageParts(ws) {
-    document.getElementById('subbarActions').innerHTML = `<button class="btn sm" id="btnAddPart">+ Thêm SKU mới</button>`;
-    document.getElementById('btnAddPart').onclick = () => openNewPartModal(() => pageParts(ws));
     const qs = new URLSearchParams();
     if (state.filters.q) qs.set('q', state.filters.q);
-    const res = await api('/api/parts?' + qs.toString());
+    const qsStr = qs.toString();
+    document.getElementById('subbarActions').innerHTML = `<button class="btn ghost sm" id="btnPartsXlsx">Xuất Excel (.xlsx)</button><button class="btn ghost sm" id="btnPartsPdf">In / Tải PDF</button><button class="btn sm" id="btnAddPart">+ Thêm SKU mới</button>`;
+    document.getElementById('btnPartsXlsx').onclick = () => downloadExport('/api/v1/export/parts.xlsx' + (qsStr ? '?' + qsStr : ''), 'phu-tung-ton-kho.xlsx').catch(e => { if (e.message !== 'AUTH_REQUIRED') flash(false, e.message); });
+    document.getElementById('btnPartsPdf').onclick = () => downloadExport('/api/v1/export/parts.pdf' + (qsStr ? '?' + qsStr : ''), 'bang-gia-ton-kho-phu-tung.pdf').catch(e => { if (e.message !== 'AUTH_REQUIRED') flash(false, e.message); });
+    document.getElementById('btnAddPart').onclick = () => openNewPartModal(() => pageParts(ws));
+    const res = await api('/api/parts?' + qsStr);
     state.cache.parts = res.items || [];
     ws.innerHTML = `<div class="filter-bar"><div class="f-item"><label>Tìm SKU / Mã OEM / Tên phụ tùng</label><input id="fPartQ" value="${esc(state.filters.q)}" placeholder="VD: PT-OIL, lọc dầu..." /></div><button class="btn sm" id="btnPartFilter">Tìm kiếm</button></div>
-      <div class="card" style="padding:0"><div class="table-wrap"><table><thead><tr><th>SKU / Mã OEM</th><th>Tên phụ tùng</th><th>Nhóm / Kệ</th><th class="right">Giá bán</th><th class="right">Tồn kho</th><th class="right">MinStock</th><th>Cảnh báo</th></tr></thead>
-      <tbody>${state.cache.parts.map(p => `<tr class="clickable" data-sku="${esc(p.sku)}"><td class="mono"><b>${esc(p.sku)}</b><div class="muted">${esc(p.oemCode || '—')}</div></td><td><b>${esc(p.name)}</b></td><td>${esc(p.category)}<div class="muted mono">${esc(p.locationBin || '—')}</div></td><td class="right tnum">${fmtMoney(p.price)}</td><td class="right tnum"><b>${p.stockQty}</b> ${esc(p.unit)}</td><td class="right tnum">${p.minStock}</td><td>${p.lowStock ? '<span class="badge danger">Dưới định mức</span>' : '<span class="badge success">Đủ tồn</span>'}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <div class="card" style="padding:0"><div class="table-wrap"><table><thead><tr><th>SKU / Mã OEM</th><th>Tên phụ tùng</th><th>Nhóm / Kệ</th><th class="right">Giá bán</th><th class="right">Tồn kho</th><th class="right">MinStock</th><th>Cảnh báo</th><th class="right">Thao tác</th></tr></thead>
+      <tbody>${state.cache.parts.map(p => `<tr class="clickable" data-sku="${esc(p.sku)}"><td class="mono"><b>${esc(p.sku)}</b><div class="muted">${esc(p.oemCode || '—')}</div></td><td><b>${esc(p.name)}</b></td><td>${esc(p.category)}<div class="muted mono">${esc(p.locationBin || '—')}</div></td><td class="right tnum">${fmtMoney(p.price)}</td><td class="right tnum"><b>${p.stockQty}</b> ${esc(p.unit)}</td><td class="right tnum">${p.minStock}</td><td>${p.lowStock ? '<span class="badge danger">Dưới định mức</span>' : '<span class="badge success">Đủ tồn</span>'}</td><td class="right"><button type="button" class="btn xs ghost btn-part-pdf" data-sku="${esc(p.sku)}">In PDF</button></td></tr>`).join('')}</tbody></table></div></div>`;
     document.getElementById('btnPartFilter').onclick = () => { state.filters.q = document.getElementById('fPartQ').value; pageParts(ws); };
+    ws.querySelectorAll('.btn-part-pdf').forEach(b => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const p = state.cache.parts.find(x => x.sku === b.dataset.sku);
+        if (!p) return;
+        downloadExport('/api/v1/export/table.pdf', `phieu-phu-tung-${p.sku}.pdf`, {
+          method: 'POST',
+          body: {
+            title: `THÔNG TIN PHỤ TÙNG ${p.sku}`,
+            columns: ['Thuộc tính', 'Giá trị'],
+            rows: [
+              ['Mã SKU', p.sku],
+              ['Mã OEM', p.oemCode || '—'],
+              ['Tên phụ tùng', p.name],
+              ['Nhóm hàng', p.category],
+              ['Vị trí kệ', p.locationBin || '—'],
+              ['Giá bán', fmtMoney(p.price)],
+              ['Tồn kho / MinStock', `${p.stockQty} / ${p.minStock} ${p.unit}`]
+            ]
+          }
+        }).catch(err => { if (err.message !== 'AUTH_REQUIRED') flash(false, err.message); });
+      };
+    });
     ws.querySelectorAll('tr[data-sku]').forEach(tr => { tr.onclick = () => openPartDrawer(tr.dataset.sku); });
   }
 
@@ -623,7 +684,9 @@
   }
 
   async function pageOrders(ws) {
-    document.getElementById('subbarActions').innerHTML = `<button class="btn sm" id="btnNewPO">+ Tạo đơn đặt phụ tùng B2B</button>`;
+    document.getElementById('subbarActions').innerHTML = `<button class="btn ghost sm" id="btnOrdXlsx">Xuất Excel (.xlsx)</button><button class="btn ghost sm" id="btnOrdPdf">In / Tải PDF</button><button class="btn sm" id="btnNewPO">+ Tạo đơn đặt phụ tùng B2B</button>`;
+    document.getElementById('btnOrdXlsx').onclick = () => downloadExport('/api/v1/export/parts.xlsx', 'phu-tung-ton-kho.xlsx').catch(e => { if (e.message !== 'AUTH_REQUIRED') flash(false, e.message); });
+    document.getElementById('btnOrdPdf').onclick = () => downloadExport('/api/v1/export/parts.pdf', 'bang-gia-ton-kho-phu-tung.pdf').catch(e => { if (e.message !== 'AUTH_REQUIRED') flash(false, e.message); });
     document.getElementById('btnNewPO').onclick = () => {
       openModal('Tạo đơn đặt phụ tùng Đại lý (B2B)', `<div class="form-grid"><div><label>Mã Đại lý *</label><input id="poDealer" value="VN001" /></div><div><label>Mã SKU *</label><input id="poSku" value="PT-OIL-5W30" /></div><div><label>Số lượng *</label><input id="poQty" type="number" value="5" min="1" /></div></div>`, `<button class="btn gray sm" id="mC">Hủy</button><button class="btn sm" id="mS">Tạo đơn</button>`);
       document.getElementById('mC').onclick = closeModal;
@@ -633,8 +696,15 @@
     };
     const res = await api('/api/orders');
     state.cache.orders = res.items || [];
-    ws.innerHTML = `<div class="card" style="padding:0"><div class="table-wrap"><table><thead><tr><th>Số đơn hàng</th><th>Đại lý đặt</th><th class="right">Tổng tiền</th><th>Ngày tạo</th><th>Trạng thái</th></tr></thead>
-      <tbody>${state.cache.orders.map(o => `<tr class="clickable" data-no="${esc(o.orderNo)}"><td class="mono"><b>${esc(o.orderNo)}</b></td><td class="mono">${esc(o.dealerCode)}</td><td class="right tnum"><b>${fmtMoney(o.total)}</b></td><td class="mono">${fmtDT(o.createdAt)}</td><td>${statusBadge(o.status)}</td></tr>`).join('')}</tbody></table></div></div>`;
+    ws.innerHTML = `<div class="card" style="padding:0"><div class="table-wrap"><table><thead><tr><th>Số đơn hàng</th><th>Đại lý đặt</th><th class="right">Tổng tiền</th><th>Ngày tạo</th><th>Trạng thái</th><th class="right">Thao tác</th></tr></thead>
+      <tbody>${state.cache.orders.map(o => `<tr class="clickable" data-no="${esc(o.orderNo)}"><td class="mono"><b>${esc(o.orderNo)}</b></td><td class="mono">${esc(o.dealerCode)}</td><td class="right tnum"><b>${fmtMoney(o.total)}</b></td><td class="mono">${fmtDT(o.createdAt)}</td><td>${statusBadge(o.status)}</td><td class="right"><button type="button" class="btn xs ghost btn-order-pdf" data-no="${esc(o.orderNo)}">In PDF</button></td></tr>`).join('')}</tbody></table></div></div>`;
+    ws.querySelectorAll('.btn-order-pdf').forEach(b => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const no = b.dataset.no;
+        downloadExport(`/api/v1/export/transfers/${encodeURIComponent(no)}/slip.pdf`, `phieu-phu-tung-${no}.pdf`).catch(err => { if (err.message !== 'AUTH_REQUIRED') flash(false, err.message); });
+      };
+    });
     ws.querySelectorAll('tr[data-no]').forEach(tr => {
       tr.onclick = async () => {
         const d = await api('/api/orders/' + encodeURIComponent(tr.dataset.no));
@@ -644,7 +714,8 @@
           <div class="section-h">Chi tiết dòng hàng (${(d.lines || []).length})</div>
           <div class="table-wrap"><table><thead><tr><th>SKU</th><th>Tên phụ tùng</th><th class="right">SL</th><th class="right">Đơn giá</th><th class="right">Thành tiền</th></tr></thead><tbody>
             ${(d.lines || []).map(l => `<tr><td class="mono">${esc(l.sku)}</td><td>${esc(l.name)}</td><td class="right tnum">${l.qty}</td><td class="right tnum">${fmtMoney(l.unitPrice)}</td><td class="right tnum">${fmtMoney(l.lineTotal)}</td></tr>`).join('')}
-          </tbody></table></div>`, `<button class="btn gray sm" id="btnFC">Đóng</button>${btns}`);
+          </tbody></table></div>`, `<button class="btn gray sm" id="btnFC">Đóng</button><button class="btn ghost sm" id="poPdf">In PDF</button>${btns}`);
+        document.getElementById('poPdf').onclick = () => downloadExport(`/api/v1/export/transfers/${encodeURIComponent(d.orderNo)}/slip.pdf`, `phieu-phu-tung-${d.orderNo}.pdf`).catch(e => { if (e.message !== 'AUTH_REQUIRED') flash(false, e.message); });
         if (document.getElementById('poConf')) document.getElementById('poConf').onclick = async () => { try { await api(`/api/orders/${encodeURIComponent(d.orderNo)}/confirm`, { method: 'POST' }); flash(true, 'Đã xác nhận đơn và trừ tồn kho.'); closeDrawer(); pageOrders(ws); } catch (e) { flash(false, e.message); } };
         if (document.getElementById('poShip')) document.getElementById('poShip').onclick = async () => { try { await api(`/api/orders/${encodeURIComponent(d.orderNo)}/ship`, { method: 'POST' }); flash(true, 'Đã xuất giao đơn hàng.'); closeDrawer(); pageOrders(ws); } catch (e) { flash(false, e.message); } };
         if (document.getElementById('poCan')) document.getElementById('poCan').onclick = async () => { try { await api(`/api/orders/${encodeURIComponent(d.orderNo)}/cancel`, { method: 'POST' }); flash(true, 'Đã hủy đơn (hoàn kho nếu đã trừ).'); closeDrawer(); pageOrders(ws); } catch (e) { flash(false, e.message); } };

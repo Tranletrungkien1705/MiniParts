@@ -8,8 +8,10 @@ using Microsoft.IdentityModel.Tokens;
 using MiniParts.Data;
 using MiniParts.Models;
 using MiniParts.Services;
+using QuestPDF.Infrastructure;
 using Serilog;
 
+QuestPDF.Settings.License = LicenseType.Community;
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("miniparts");
@@ -27,6 +29,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IPartsService, PartsService>();
+builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
@@ -320,8 +323,49 @@ app.MapPost("/api/import/parts", async (List<ImportPartDto> rows, AppDbContext d
     return Results.Ok(new { added, skipped, total = added + skipped });
 });
 
+// ===== Export Excel (.xlsx) & PDF (.pdf) =====
+app.MapGet("/api/v1/export/parts.xlsx", async (IExportService exp, string? q, string? category, bool? lowStockOnly, CancellationToken ct) =>
+{
+    var bytes = await exp.ExportPartsExcelAsync(q, category, lowStockOnly, ct);
+    return Results.File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"phu-tung-ton-kho-{DateTime.Now:yyyyMMdd}.xlsx");
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/parts.pdf", async (IExportService exp, string? q, string? category, bool? lowStockOnly, CancellationToken ct) =>
+{
+    var bytes = await exp.ExportPartsPdfAsync(q, category, lowStockOnly, ct);
+    return Results.File(bytes, "application/pdf", $"bang-gia-ton-kho-phu-tung-{DateTime.Now:yyyyMMdd}.pdf");
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/transfers/{id}/slip.pdf", async (string id, IExportService exp, CancellationToken ct) =>
+{
+    var bytes = await exp.ExportOrderSlipPdfAsync(id, ct);
+    return bytes is null ? Results.NotFound(new { id, error = "Không tìm thấy phiếu luân chuyển / đơn phụ tùng." })
+        : Results.File(bytes, "application/pdf", $"phieu-phu-tung-{id}.pdf");
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/orders/{id}/slip.pdf", async (string id, IExportService exp, CancellationToken ct) =>
+{
+    var bytes = await exp.ExportOrderSlipPdfAsync(id, ct);
+    return bytes is null ? Results.NotFound(new { id, error = "Không tìm thấy đơn đặt phụ tùng." })
+        : Results.File(bytes, "application/pdf", $"phieu-dat-phu-tung-{id}.pdf");
+}).RequireAuthorization();
+
+app.MapPost("/api/v1/export/table.xlsx", (ExportTableRequest req, IExportService exp) =>
+{
+    if (req.Columns is null || req.Columns.Count == 0) return Results.BadRequest(new { error = "Cần danh sách Columns." });
+    return Results.File(exp.ExportTableExcel(req), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "du-lieu-phu-tung.xlsx");
+}).RequireAuthorization();
+
+app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService exp) =>
+{
+    if (req.Columns is null || req.Columns.Count == 0) return Results.BadRequest(new { error = "Cần danh sách Columns." });
+    return Results.File(exp.ExportTablePdf(req), "application/pdf", "du-lieu-phu-tung.pdf");
+}).RequireAuthorization();
+
 app.Run();
 
 record LoginDto(string? Email, string? Password);
 record RegisterOrgDto(string Name);
 record ImportPartDto(string? Sku, string? Name, string? Unit, decimal Price, int StockQty);
+
+public partial class Program { }
