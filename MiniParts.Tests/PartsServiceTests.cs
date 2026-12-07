@@ -74,4 +74,21 @@ public class PartsServiceTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ConfirmOrderAsync("PO-T2"));
         }
     }
+
+    [Fact]
+    public async Task Seeder_IsIdempotent_AndBackfillsRichData()
+    {
+        var conn = new SqliteConnection("DataSource=:memory:");
+        conn.Open();
+        using (conn)
+        {
+            var opt = new DbContextOptionsBuilder<AppDbContext>().UseSqlite(conn).Options;
+            var db = new AppDbContext(opt);
+            await Seeder.SeedAsync(db);
+            await Seeder.SeedAsync(db);
+            Assert.Equal(28, await db.Parts.CountAsync());
+            Assert.Equal(26, await db.StockMovements.CountAsync());
+            Assert.Equal(12, await db.Orders.CountAsync());
+        }
+    }
 }
