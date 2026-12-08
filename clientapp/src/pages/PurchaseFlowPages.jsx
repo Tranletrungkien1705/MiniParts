@@ -32,6 +32,32 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
     }
   }
 
+  async function autoCreatePr() {
+    setBusy(true);
+    try {
+      const res = await api('/api/v1/purchase-reqs/from-rop', { method: 'POST' });
+      flash(true, `Đã lập ${res.createdCount} Đề xuất mua hàng (PR) chờ duyệt.`);
+      navigate('/operations/purchase-orders');
+    } catch (e) {
+      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recalcAbcXyz() {
+    setBusy(true);
+    try {
+      const res = await api('/api/v1/replenishment/recalculate', { method: 'POST' });
+      flash(true, `Đã tính lại ABC-XYZ, ADU & Safety Stock cho ${res.updatedSkus} SKU.`);
+      load();
+    } catch (e) {
+      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   useEffect(() => {
     load();
   }, []);
@@ -66,6 +92,12 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
           }
         >
           In PDF bảng
+        </button>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={recalcAbcXyz}>
+          Tính lại ABC-XYZ &amp; ROP
+        </button>
+        <button type="button" className="btn info sm" disabled={busy || items.length === 0} onClick={autoCreatePr}>
+          + Tạo Đề xuất mua (PR)
         </button>
         <button type="button" className="btn sm" disabled={busy || items.length === 0} onClick={autoCreatePo}>
           {busy ? 'Đang tạo PO...' : '⚡ Tạo PO tự động theo NCC'}
@@ -165,20 +197,24 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
   const [selected, setSelected] = useState(null);
   const [receiveInputs, setReceiveInputs] = useState({});
   const [createOpen, setCreateOpen] = useState(false);
+  const [tab, setTab] = useState('po');
+  const [prs, setPrs] = useState([]);
   const [newPo, setNewPo] = useState({ supplierCode: 'NCC-MOBIS', warehouseCode: 'KHO-PT01', note: '', lines: [{ sku: 'PT-BRAKE-PAD', orderedQty: 15, unitCost: 640000 }] });
 
   async function load() {
     try {
-      const [poRes, supRes, whRes, ptRes] = await Promise.all([
+      const [poRes, supRes, whRes, ptRes, prRes] = await Promise.all([
         api(`/api/v1/purchase-orders?status=${encodeURIComponent(statusFilter)}`),
         api('/api/v1/master/suppliers'),
         api('/api/v1/master/warehouses'),
         api('/api/parts?pageSize=200'),
+        api('/api/v1/purchase-reqs'),
       ]);
       setItems(poRes.items || []);
       setSuppliers(supRes.items || []);
       setWarehouses(whRes.items || []);
       setParts(ptRes.items || []);
+      setPrs(prRes.items || []);
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     }
@@ -242,6 +278,28 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
   }, [items]);
 
   const pag = usePagination(items, 15);
+  const prPag = usePagination(prs, 15);
+
+  async function approvePr(prNo) {
+    try {
+      await api(`/api/v1/purchase-reqs/${encodeURIComponent(prNo)}/approve`, { method: 'POST' });
+      flash(true, `Đã duyệt đề xuất mua ${prNo}.`);
+      load();
+    } catch (e) {
+      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+    }
+  }
+
+  async function convertPr(prNo) {
+    try {
+      const r = await api(`/api/v1/purchase-reqs/${encodeURIComponent(prNo)}/convert-to-po`, { method: 'POST' });
+      flash(true, `Đã chuyển ${prNo} thành Đơn mua NCC ${r.poNo}.`);
+      setTab('po');
+      load();
+    } catch (e) {
+      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+    }
+  }
 
   async function openDetail(poNo) {
     try {
@@ -312,7 +370,41 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
 
   return (
     <>
-      <div className="filter-bar">
+      <div className="row" style={{ marginBottom: 12 }}>
+        <button type="button" className={`btn sm ${tab === 'po' ? '' : 'ghost'}`} onClick={() => setTab('po')}>Đơn mua NCC — PO ({items.length})</button>
+        <button type="button" className={`btn sm ${tab === 'pr' ? '' : 'ghost'}`} onClick={() => setTab('pr')}>Đề xuất mua hàng — PR ({prs.length})</button>
+      </div>
+
+      {tab === 'pr' ? (
+        <div className="card" style={{ padding: 0 }}>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Số PR</th><th>NCC / Kho</th><th>Người đề xuất</th><th className="right">Dự toán vốn</th><th>PO đã chuyển</th><th>Trạng thái</th><th className="right">Xử lý</th></tr>
+              </thead>
+              <tbody>
+                {prPag.paged.map((pr) => (
+                  <tr key={pr.id}>
+                    <td className="mono"><b>{pr.prNo}</b></td>
+                    <td className="mono">{pr.supplierCode} → {pr.warehouseCode}</td>
+                    <td>{pr.requestedBy}</td>
+                    <td className="right tnum"><b>{fmtMoney(pr.totalEstimatedCost)}</b></td>
+                    <td className="mono">{pr.convertedPoNo || '—'}</td>
+                    <td><StatusBadge status={pr.status} /></td>
+                    <td className="right">
+                      {pr.status === 'Draft' && <button type="button" className="btn xs info" onClick={() => approvePr(pr.prNo)}>Duyệt PR</button>}
+                      {pr.status === 'Approved' && <button type="button" className="btn xs success" onClick={() => convertPr(pr.prNo)}>Chuyển thành PO</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar {...prPag} onPageChange={prPag.setPage} onPageSizeChange={prPag.setPageSize} />
+        </div>
+      ) : (
+        <>
+          <div className="filter-bar">
         <div className="f-item" style={{ maxWidth: 260 }}>
           <label>Trạng thái luồng PO</label>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
@@ -374,6 +466,8 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
         </div>
         <PaginationBar {...pag} onPageChange={pag.setPage} onPageSizeChange={pag.setPageSize} />
       </div>
+      </>
+      )}
 
       {selected && (
         <Drawer

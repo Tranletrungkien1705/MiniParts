@@ -122,6 +122,9 @@ public sealed class Part
     public int ReorderPoint { get; set; } = 15;
     public int LeadTimeDays { get; set; } = 5;
     public string AbcClass { get; set; } = "B"; // A | B | C
+    public string XyzClass { get; set; } = "X"; // X | Y | Z
+    public decimal AduQty { get; set; } = 1.5m;
+    public int SafetyStock { get; set; } = 6;
     public bool RequiresCoreReturn { get; set; }
     public bool IsHazmat { get; set; }
     public DateTime? LastMovedAt { get; set; }
@@ -159,6 +162,9 @@ public sealed class PartsOrder
     public string DealerCode { get; set; } = "";
     public PartsOrderStatus Status { get; set; } = PartsOrderStatus.Draft;
     public decimal Total { get; set; }
+    public bool CreditOverrideApproved { get; set; }
+    public string? CreditOverrideReason { get; set; }
+    public string? InvoiceNo { get; set; }
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? ConfirmedAt { get; set; }
@@ -366,4 +372,265 @@ public sealed class CycleCountLine
     public decimal UnitCost { get; set; }
     public decimal VarianceValue { get; set; }
     public string? Reason { get; set; }
+}
+
+// ===== WAVE 2-3 ENTERPRISE ENTITIES =====
+public sealed class PartLot
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PartSku { get; set; } = "";
+    public string LotNo { get; set; } = "";
+    public DateTime ManufacturedDate { get; set; } = DateTime.Now.AddMonths(-2);
+    public DateTime? ExpiryDate { get; set; }
+    public DateTime? LastChargeDate { get; set; }
+    public string? SupplierCode { get; set; }
+    public string? GrnNo { get; set; }
+    public string Status { get; set; } = "Active"; // Active | RechargeDue | Expired | Quarantine
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class PartBinBalance
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PartSku { get; set; } = "";
+    public string WarehouseCode { get; set; } = "KHO-PT01";
+    public string BinCode { get; set; } = "A1-01";
+    public string LotNo { get; set; } = "DEFAULT";
+    public string StockCondition { get; set; } = "Good"; // Good | Quarantine | Damaged | Core
+    public int QtyOnHand { get; set; }
+    public int QtyReserved { get; set; }
+    public DateTime? LastCountedAt { get; set; }
+}
+
+public sealed class BinTransfer
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string TransferNo { get; set; } = "";
+    public string PartSku { get; set; } = "";
+    public string WarehouseCode { get; set; } = "KHO-PT01";
+    public string FromBinCode { get; set; } = "";
+    public string ToBinCode { get; set; } = "";
+    public string LotNo { get; set; } = "DEFAULT";
+    public string StockCondition { get; set; } = "Good";
+    public int Qty { get; set; }
+    public string? Reason { get; set; }
+    public string? ExecutedBy { get; set; }
+    public DateTime ExecutedAt { get; set; } = DateTime.Now;
+}
+
+public sealed class VehicleModel
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Brand { get; set; } = "";
+    public string ModelName { get; set; } = "";
+    public int YearFrom { get; set; } = 2020;
+    public int YearTo { get; set; } = 2026;
+    public string EngineCode { get; set; } = "";
+    public string FuelType { get; set; } = "ICE"; // ICE | HEV | PHEV | BEV
+    public string VinPrefix { get; set; } = "";
+}
+
+public sealed class PartFitment
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PartSku { get; set; } = "";
+    public long VehicleModelId { get; set; }
+    public string ModelLabel { get; set; } = "";
+    public string PositionNote { get; set; } = "";
+    public int QtyPerVehicle { get; set; } = 1;
+}
+
+public sealed class PartSupersession
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string OldSku { get; set; } = "";
+    public string NewSku { get; set; } = "";
+    public string Direction { get; set; } = "OneWay"; // OneWay | TwoWay
+    public DateTime EffectiveDate { get; set; } = DateTime.Now;
+    public string Reason { get; set; } = "";
+}
+
+public sealed class PriceList
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Channel { get; set; } = "Dealer_B2B"; // Workshop_Retail | Dealer_B2B | Warranty | Internal
+    public decimal DiscountDefaultPct { get; set; }
+    public DateTime ValidFrom { get; set; } = DateTime.Now.AddMonths(-1);
+    public DateTime? ValidTo { get; set; }
+    public bool IsActive { get; set; } = true;
+}
+
+public sealed class PriceListItem
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PriceListCode { get; set; } = "";
+    public string PartSku { get; set; } = "";
+    public int MinQty { get; set; } = 1;
+    public decimal UnitPrice { get; set; }
+    public decimal DiscountPct { get; set; }
+    public decimal NetPrice { get; set; }
+}
+
+public sealed class UnitMaster
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? BaseUnitCode { get; set; }
+    public int ConversionFactor { get; set; } = 1;
+    public string? Description { get; set; }
+}
+
+public sealed class AdjustmentReason
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string AccountCode { get; set; } = "632"; // 632 | 1381 | 3381 | 642
+    public bool RequiresApproval { get; set; } = true;
+    public decimal MaxAutoValue { get; set; } = 2_000_000m;
+}
+
+public sealed class CarrierMaster
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string? TrackingUrlTemplate { get; set; }
+    public string? ContactPhone { get; set; }
+    public bool CodSupported { get; set; } = true;
+    public int AvgTransitDays { get; set; } = 2;
+}
+
+public sealed class PurchaseRequisition
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string PrNo { get; set; } = "";
+    public string WarehouseCode { get; set; } = "KHO-PT01";
+    public string SupplierCode { get; set; } = "";
+    public string Status { get; set; } = "Draft"; // Draft | Approved | ConvertedToPo | Rejected
+    public decimal TotalEstimatedCost { get; set; }
+    public string RequestedBy { get; set; } = "Auto ROP Engine";
+    public string? ApprovedBy { get; set; }
+    public string? ConvertedPoNo { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? ApprovedAt { get; set; }
+}
+
+public sealed class PurchaseRequisitionLine
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public long PurchaseRequisitionId { get; set; }
+    public string Sku { get; set; } = "";
+    public string PartName { get; set; } = "";
+    public int AvailableQty { get; set; }
+    public int RopQty { get; set; }
+    public int SuggestedQty { get; set; }
+    public decimal UnitCost { get; set; }
+    public decimal LineTotal { get; set; }
+}
+
+public sealed class GoodsReceipt
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string GrnNo { get; set; } = "";
+    public string PoNo { get; set; } = "";
+    public string SupplierCode { get; set; } = "";
+    public string WarehouseCode { get; set; } = "KHO-PT01";
+    public string Status { get; set; } = "Receiving"; // Receiving | IQC_Inspecting | PutawayPending | Posted | Matched3Way
+    public string? InvoiceNo { get; set; }
+    public decimal InvoiceAmount { get; set; }
+    public decimal PoAmount { get; set; }
+    public decimal AcceptedAmount { get; set; }
+    public decimal VariancePct { get; set; }
+    public string MatchStatus { get; set; } = "Pending"; // Pending | Matched | DiscrepancyBlocked
+    public string? InspectedBy { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? PostedAt { get; set; }
+}
+
+public sealed class GoodsReceiptLine
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public long GoodsReceiptId { get; set; }
+    public string Sku { get; set; } = "";
+    public string PartName { get; set; } = "";
+    public int OrderedQty { get; set; }
+    public int ReceivedQty { get; set; }
+    public int AcceptedQty { get; set; }
+    public int RejectedQty { get; set; }
+    public string TargetBinCode { get; set; } = "A1-01";
+    public string LotNo { get; set; } = "";
+    public decimal UnitCost { get; set; }
+    public DateTime? ExpiryDate { get; set; }
+    public string? IqcNote { get; set; }
+}
+
+public sealed class CoreReturn
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string CoreNo { get; set; } = "";
+    public string ReqNo { get; set; } = "";
+    public string RoNo { get; set; } = "";
+    public string Sku { get; set; } = "";
+    public string PartName { get; set; } = "";
+    public string TechnicianName { get; set; } = "";
+    public string CoreBinCode { get; set; } = "X1-01";
+    public int Qty { get; set; } = 1;
+    public string Status { get; set; } = "PendingFromTech"; // PendingFromTech | ReceivedAtCoreBin | InspectedForWarranty | ReturnedToOem | Scrapped
+    public decimal CoreValue { get; set; }
+    public string? WarrantyClaimNo { get; set; }
+    public string? InspectionNote { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? ReceivedAt { get; set; }
+    public DateTime? ClosedAt { get; set; }
+}
+
+public sealed class SalesReturn
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string RmaNo { get; set; } = "";
+    public string OrderNo { get; set; } = "";
+    public string DealerCode { get; set; } = "";
+    public string WarehouseCode { get; set; } = "KHO-PT01";
+    public string Status { get; set; } = "Requested"; // Requested | IQC_Checking | Restocked | CreditIssued
+    public decimal TotalRefund { get; set; }
+    public string Reason { get; set; } = "";
+    public string? CreatedBy { get; set; }
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime? ProcessedAt { get; set; }
+}
+
+public sealed class SalesReturnLine
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public long SalesReturnId { get; set; }
+    public string Sku { get; set; } = "";
+    public string PartName { get; set; } = "";
+    public int Qty { get; set; }
+    public decimal UnitPrice { get; set; }
+    public string Condition { get; set; } = "Good"; // Good | Quarantine
+    public decimal LineRefund { get; set; }
 }

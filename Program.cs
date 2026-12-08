@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using MiniParts.Data;
+using MiniParts.Endpoints;
 using MiniParts.Models;
 using MiniParts.Services;
 using Serilog;
@@ -28,6 +29,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IPartsService, PartsService>();
 builder.Services.AddScoped<ISupplyChainService, SupplyChainService>();
+builder.Services.AddScoped<IWave2SupplyService, Wave2SupplyService>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
 
@@ -636,6 +638,8 @@ app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService 
     if (req.Columns is null || req.Columns.Count == 0) return Results.BadRequest(new { error = "Cần danh sách Columns." });
     return Results.File(exp.ExportTablePdf(req), "application/pdf", "du-lieu-phu-tung.pdf");
 }).RequireAuthorization();
+
+app.MapWave2Endpoints();
 
 app.MapFallbackToFile("index.html");
 

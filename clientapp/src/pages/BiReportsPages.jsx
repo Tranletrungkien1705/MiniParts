@@ -3,15 +3,20 @@ import { useNavigate } from 'react-router-dom';
 import { api, exportCurrentTable, fmtDate, fmtMoney, fmtNum } from '../api';
 import { PaginationBar, SvgBarChart, SvgHorizontalBarChart, usePagination } from '../components/UiComponents';
 
-// ===== 1. ĐỊNH GIÁ TỒN KHO & PHÂN TÍCH ABC =====
+// ===== 1. ĐỊNH GIÁ TỒN KHO & PHÂN TÍCH ABC-XYZ (3x3) =====
 export function ReportValuationAbcPage({ setSubbarActions, onOpenPart, flash }) {
   const [data, setData] = useState(null);
+  const [matrix, setMatrix] = useState([]);
   const [whFilter, setWhFilter] = useState('');
 
   async function load() {
     try {
-      const res = await api(`/api/v1/reports/valuation-abc?warehouse=${encodeURIComponent(whFilter)}`);
+      const [res, mat] = await Promise.all([
+        api(`/api/v1/reports/valuation-abc?warehouse=${encodeURIComponent(whFilter)}`),
+        api(`/api/v1/reports/abc-xyz?warehouse=${encodeURIComponent(whFilter)}`),
+      ]);
       setData(res);
+      setMatrix(mat.matrix || []);
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     }
@@ -124,6 +129,20 @@ export function ReportValuationAbcPage({ setSubbarActions, onOpenPart, flash }) 
           />
         </div>
       </div>
+
+      {matrix.length > 0 && (
+        <div className="card">
+          <div className="card-header"><h3 className="card-title">Ma trận Phân loại 3×3 ABC × XYZ (Giá trị COGS × Độ ổn định nhu cầu)</h3></div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
+            {matrix.map((c) => (
+              <div key={c.cell} style={{ border: '1px solid var(--border)', borderRadius: 10, padding: '10px 12px', background: c.abc === 'A' ? '#ecfdf5' : '#f8fafc' }}>
+                <div style={{ fontWeight: 800, color: 'var(--brand)', fontSize: 14 }}>Nhóm {c.cell} ({c.skuCount} SKU)</div>
+                <div className="muted tnum">{fmtNum(c.units)} đv · {fmtMoney(c.costValue)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="card" style={{ padding: 0 }}>
         <div className="table-wrap">
@@ -307,15 +326,17 @@ export function ReportAgingPage({ setSubbarActions, onOpenPart, flash }) {
   );
 }
 
-// ===== 3. CẢNH BÁO THIẾU HÀNG & BACKORDER =====
+// ===== 3. CẢNH BÁO THIẾU HÀNG, BACKORDER & FIRST-TIME FILL RATE =====
 export function ReportStockoutPage({ setSubbarActions, onOpenPart, flash }) {
   const navigate = useNavigate();
   const [data, setData] = useState(null);
+  const [extra, setExtra] = useState({ firstTimeFillRatePct: 0, turnoverAnnualized: 0, doiDays: 0 });
 
   async function load() {
     try {
-      const res = await api('/api/v1/reports/stockout');
+      const [res, fill] = await Promise.all([api('/api/v1/reports/stockout'), api('/api/v1/reports/fillrate-backorder')]);
       setData(res);
+      setExtra({ firstTimeFillRatePct: fill.firstTimeFillRatePct || 0, turnoverAnnualized: fill.turnoverAnnualized || 0, doiDays: fill.doiDays || 0 });
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     }
@@ -387,6 +408,11 @@ export function ReportStockoutPage({ setSubbarActions, onOpenPart, flash }) {
           <div className="kpi-val" style={{ color: 'var(--info)' }}>
             {data.warningCount} SKU
           </div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-label">First-Time Fill Rate / DOI</div>
+          <div className="kpi-val" style={{ color: 'var(--ok)' }}>{extra.firstTimeFillRatePct}%</div>
+          <div className="kpi-sub">Turnover: {extra.turnoverAnnualized}x · DOI: {extra.doiDays}d</div>
         </div>
         <div className="kpi">
           <div className="kpi-label">Doanh thu có nguy cơ mất</div>

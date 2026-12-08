@@ -467,6 +467,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
   const [parts, setParts] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [selected, setSelected] = useState(null);
+  const [xmlPreview, setXmlPreview] = useState(null);
   const [recInputs, setRecInputs] = useState({});
   const [discNote, setDiscNote] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
@@ -548,6 +549,15 @@ export function TransfersPage({ setSubbarActions, flash }) {
       });
       setRecInputs(init);
       setDiscNote(d.discrepancyNote || '');
+    } catch (e) {
+      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+    }
+  }
+
+  async function openPxkXml(trNo) {
+    try {
+      const d = await api(`/api/v1/invoices/tt78/transfer/${encodeURIComponent(trNo)}/xml`);
+      setXmlPreview(d);
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     }
@@ -668,6 +678,9 @@ export function TransfersPage({ setSubbarActions, flash }) {
             <>
               <button type="button" className="btn gray sm" onClick={() => setSelected(null)}>
                 Đóng
+              </button>
+              <button type="button" className="btn ghost sm" onClick={() => openPxkXml(selected.transferNo)}>
+                Xem XML PXK-KVCNB (03/XKNB)
               </button>
               {selected.status === 'Draft' && (
                 <button type="button" className="btn info sm" onClick={() => dispatch(selected.transferNo)}>
@@ -867,6 +880,16 @@ export function TransfersPage({ setSubbarActions, flash }) {
               + Thêm dòng
             </button>
           </form>
+        </Modal>
+      )}
+
+      {xmlPreview && (
+        <Modal title={`Phiếu xuất kho kiêm Vận chuyển Nội bộ (03/XKNB) — ${xmlPreview.docNo}`} onClose={() => setXmlPreview(null)}>
+          <div className="row" style={{ marginBottom: 10 }}>
+            <span className="badge primary">Mẫu số: {xmlPreview.mauSo}</span>
+            <span className="badge success">{xmlPreview.passedAll ? 'Đạt chuẩn TT78' : 'Cảnh báo'}</span>
+          </div>
+          <pre style={{ maxHeight: 320, overflow: 'auto', padding: 10, background: '#0f172a', color: '#e2e8f0', borderRadius: 8, fontSize: 11.5 }}>{xmlPreview.xml}</pre>
         </Modal>
       )}
     </>

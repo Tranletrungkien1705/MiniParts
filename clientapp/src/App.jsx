@@ -11,6 +11,9 @@ import { PurchaseOrdersPage, ReorderPage } from './pages/PurchaseFlowPages';
 import { CycleCountPage, TransfersPage, WorkshopReqPage } from './pages/OperationsFlowPages';
 import { B2BOrdersPage, MovementsPage } from './pages/B2BAndMovementsPages';
 import { ReportAgingPage, ReportStockoutPage, ReportValuationAbcPage } from './pages/BiReportsPages';
+import { CoreReturnsPage, GrnReceivingPage } from './pages/GrnCorePages';
+import { BinLotInventoryPage, FitmentSupersessionPage, PriceListsPage, ReferenceConfigPage } from './pages/ExtendedMastersPages';
+import { ReportB2BArPage, ReportNxtTt200Page, ReportVendorWorkshopPage } from './pages/ExtendedBiPages';
 
 function AppInner() {
   const [session, setSession] = useState({ authenticated: false, checked: false, name: null, email: null, roles: [] });
@@ -111,19 +114,28 @@ function AppInner() {
           <Route path="/" element={<DashboardPage {...pageProps} />} />
           <Route path="/operations/reorder" element={<ReorderPage {...pageProps} />} />
           <Route path="/operations/purchase-orders" element={<PurchaseOrdersPage {...pageProps} />} />
+          <Route path="/operations/grn" element={<GrnReceivingPage {...pageProps} />} />
           <Route path="/operations/workshop" element={<WorkshopReqPage {...pageProps} />} />
+          <Route path="/operations/core-returns" element={<CoreReturnsPage {...pageProps} />} />
           <Route path="/operations/transfers" element={<TransfersPage {...pageProps} />} />
           <Route path="/operations/cycle-counts" element={<CycleCountPage {...pageProps} />} />
           <Route path="/operations/b2b-orders" element={<B2BOrdersPage {...pageProps} />} />
           <Route path="/operations/movements" element={<MovementsPage {...pageProps} />} />
           <Route path="/master/parts" element={<PartsMasterPage {...pageProps} />} />
           <Route path="/master/warehouses" element={<WarehousesBinsPage {...pageProps} />} />
+          <Route path="/master/bin-lots" element={<BinLotInventoryPage {...pageProps} />} />
           <Route path="/master/suppliers" element={<SuppliersMasterPage {...pageProps} />} />
           <Route path="/master/dealers" element={<DealersMasterPage {...pageProps} />} />
+          <Route path="/master/price-lists" element={<PriceListsPage {...pageProps} />} />
+          <Route path="/master/fitment" element={<FitmentSupersessionPage {...pageProps} />} />
           <Route path="/master/categories" element={<CategoriesMasterPage {...pageProps} />} />
+          <Route path="/master/config" element={<ReferenceConfigPage {...pageProps} />} />
+          <Route path="/reports/nxt-tt200" element={<ReportNxtTt200Page {...pageProps} />} />
           <Route path="/reports/valuation-abc" element={<ReportValuationAbcPage {...pageProps} />} />
           <Route path="/reports/aging" element={<ReportAgingPage {...pageProps} />} />
           <Route path="/reports/stockout" element={<ReportStockoutPage {...pageProps} />} />
+          <Route path="/reports/b2b-ar" element={<ReportB2BArPage {...pageProps} />} />
+          <Route path="/reports/vendor-workshop" element={<ReportVendorWorkshopPage {...pageProps} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       )}

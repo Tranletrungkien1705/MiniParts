@@ -422,6 +422,184 @@ public static class Seeder
             db.CycleCountLines.AddRange(l2);
             await db.SaveChangesAsync();
         }
+
+        // 8. Wave 2-3 Enterprise Master Data & Operations Seed (Units, AdjustmentReasons, Carriers, VehicleModels, Fitments, Supersessions, PriceLists, PartLots, PartBinBalances, PR, GRN, CoreReturns, SalesReturns)
+        var unitSpecs = new[]
+        {
+            new UnitMaster { OrgId = org, Code = "CAI", Name = "Cái", BaseUnitCode = "CAI", ConversionFactor = 1, Description = "Đơn vị đếm tiêu chuẩn từng chiếc" },
+            new UnitMaster { OrgId = org, Code = "BO", Name = "Bộ", BaseUnitCode = "CAI", ConversionFactor = 1, Description = "Bộ sản phẩm hoàn chỉnh (má phanh, lọc)" },
+            new UnitMaster { OrgId = org, Code = "CHAI", Name = "Chai", BaseUnitCode = "CHAI", ConversionFactor = 1, Description = "Chai / Lon dung dịch 1L - 4L" },
+            new UnitMaster { OrgId = org, Code = "CAN", Name = "Can", BaseUnitCode = "CHAI", ConversionFactor = 4, Description = "Can 4 Lít dung dịch làm mát / nhớt" },
+            new UnitMaster { OrgId = org, Code = "THUNG-24", Name = "Thùng 24", BaseUnitCode = "CHAI", ConversionFactor = 24, Description = "Quy đổi 1 Thùng = 24 Chai / Cái" }
+        };
+        foreach (var u in unitSpecs)
+            if (!await db.UnitMasters.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org && x.Code == u.Code)) db.UnitMasters.Add(u);
+
+        var reasonSpecs = new[]
+        {
+            new AdjustmentReason { OrgId = org, Code = "CYC-LOSS", Name = "Hao hụt kiểm kê định kỳ", AccountCode = "632", RequiresApproval = true, MaxAutoValue = 2_000_000m },
+            new AdjustmentReason { OrgId = org, Code = "CYC-SURPLUS", Name = "Kiểm kê thừa nhập lại sổ", AccountCode = "3381", RequiresApproval = true, MaxAutoValue = 2_000_000m },
+            new AdjustmentReason { OrgId = org, Code = "DMG-WH", Name = "Hư hỏng/vỡ tại kho do bốc xếp", AccountCode = "1381", RequiresApproval = true, MaxAutoValue = 500_000m },
+            new AdjustmentReason { OrgId = org, Code = "DEMO-MKT", Name = "Xuất mẫu trưng bày Showroom", AccountCode = "642", RequiresApproval = false, MaxAutoValue = 3_000_000m }
+        };
+        foreach (var r in reasonSpecs)
+            if (!await db.AdjustmentReasons.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org && x.Code == r.Code)) db.AdjustmentReasons.Add(r);
+
+        var carrierSpecs = new[]
+        {
+            new CarrierMaster { OrgId = org, Code = "VT-BTN", Name = "Vận tải Bắc Trung Nam", TrackingUrlTemplate = "https://track.vantaibtn.vn/{no}", ContactPhone = "1900-6066", CodSupported = false, AvgTransitDays = 2 },
+            new CarrierMaster { OrgId = org, Code = "CX-EXP", Name = "Chành xe Express", TrackingUrlTemplate = "https://chanhxe.vn/bill/{no}", ContactPhone = "028-3844-8899", CodSupported = true, AvgTransitDays = 1 },
+            new CarrierMaster { OrgId = org, Code = "GH-AUTO", Name = "Giao Hàng Phụ Tùng 24h", TrackingUrlTemplate = "https://ghpt.vn/track/{no}", ContactPhone = "1900-8118", CodSupported = true, AvgTransitDays = 1 }
+        };
+        foreach (var c in carrierSpecs)
+            if (!await db.CarrierMasters.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org && x.Code == c.Code)) db.CarrierMasters.Add(c);
+        await db.SaveChangesAsync();
+
+        // Dòng xe & Fitment & Supersession
+        if (!await db.VehicleModels.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            var models = new[]
+            {
+                new VehicleModel { OrgId = org, Brand = "Hyundai", ModelName = "Accent 1.4/1.5", YearFrom = 2020, YearTo = 2026, EngineCode = "G4FL / Kappa", FuelType = "ICE", VinPrefix = "KMHCT" },
+                new VehicleModel { OrgId = org, Brand = "Hyundai", ModelName = "Creta Smartstream", YearFrom = 2022, YearTo = 2026, EngineCode = "G4FL 1.5", FuelType = "ICE", VinPrefix = "MALFC" },
+                new VehicleModel { OrgId = org, Brand = "Hyundai", ModelName = "Tucson NX4", YearFrom = 2022, YearTo = 2026, EngineCode = "Smartstream 2.0 / 1.6T", FuelType = "ICE", VinPrefix = "RLHFE" },
+                new VehicleModel { OrgId = org, Brand = "Hyundai", ModelName = "SantaFe TM/MX5", YearFrom = 2019, YearTo = 2026, EngineCode = "2.2D / 2.5 GDi / HEV", FuelType = "HEV", VinPrefix = "KMHJB" },
+                new VehicleModel { OrgId = org, Brand = "Hyundai", ModelName = "IONIQ 5 EV", YearFrom = 2023, YearTo = 2026, EngineCode = "E-GMP 72.6kWh", FuelType = "BEV", VinPrefix = "RLHGN" }
+            };
+            db.VehicleModels.AddRange(models);
+            await db.SaveChangesAsync();
+
+            var fitments = new[]
+            {
+                new PartFitment { OrgId = org, PartSku = "PT-BRAKE-PAD", VehicleModelId = models[0].Id, ModelLabel = "Hyundai Accent (2020-2026)", PositionNote = "Phanh đĩa trục trước", QtyPerVehicle = 1 },
+                new PartFitment { OrgId = org, PartSku = "PT-BRAKE-PAD", VehicleModelId = models[1].Id, ModelLabel = "Hyundai Creta (2022-2026)", PositionNote = "Phanh đĩa trục trước", QtyPerVehicle = 1 },
+                new PartFitment { OrgId = org, PartSku = "PT-AIR-FILT", VehicleModelId = models[2].Id, ModelLabel = "Hyundai Tucson NX4", PositionNote = "Hộp lọc gió động cơ", QtyPerVehicle = 1 },
+                new PartFitment { OrgId = org, PartSku = "PT-LED-TUC", VehicleModelId = models[2].Id, ModelLabel = "Hyundai Tucson NX4", PositionNote = "Cụm đèn pha bên lái (LH)", QtyPerVehicle = 1 },
+                new PartFitment { OrgId = org, PartSku = "PT-SHOCK-FR", VehicleModelId = models[3].Id, ModelLabel = "Hyundai SantaFe TM/MX5", PositionNote = "Giảm xóc trước trái", QtyPerVehicle = 1 },
+                new PartFitment { OrgId = org, PartSku = "PT-EV-CABIN", VehicleModelId = models[4].Id, ModelLabel = "Hyundai IONIQ 5 EV", PositionNote = "Khay lọc điều hòa HEPA khoang trước", QtyPerVehicle = 1 },
+                new PartFitment { OrgId = org, PartSku = "PT-LITHIUM-PACK", VehicleModelId = models[4].Id, ModelLabel = "Hyundai IONIQ 5 EV", PositionNote = "Pin phụ 12V-45Ah LiFePO4", QtyPerVehicle = 1 }
+            };
+            db.PartFitments.AddRange(fitments);
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.PartSupersessions.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            db.PartSupersessions.AddRange(
+                new PartSupersession { OrgId = org, OldSku = "58101-OLD", NewSku = "PT-BRAKE-PAD", Direction = "OneWay", EffectiveDate = now.AddMonths(-6), Reason = "Cập nhật hợp chất gốm Ceramic đời mới" },
+                new PartSupersession { OrgId = org, OldSku = "PT-BRAKE-PAD", NewSku = "PT-BRAKE-RR", Direction = "OneWay", EffectiveDate = now.AddMonths(-2), Reason = "Đồng bộ mã lắp chung cụm phanh thế hệ N9A" },
+                new PartSupersession { OrgId = org, OldSku = "PT-AIR-FILT", NewSku = "PT-CABIN-FILT", Direction = "OneWay", EffectiveDate = now.AddMonths(-3), Reason = "Nâng cấp màng lọc than hoạt tính hiệu suất cao" },
+                new PartSupersession { OrgId = org, OldSku = "PT-WIPER-16", NewSku = "PT-WIPER-24", Direction = "TwoWay", EffectiveDate = now.AddMonths(-4), Reason = "Gạt mưa bộ nâng cấp Silicone" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // PriceLists
+        if (!await db.PriceLists.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            db.PriceLists.AddRange(
+                new PriceList { OrgId = org, Code = "PL-RETAIL-2026", Name = "Bảng giá Niêm yết Xưởng Dịch vụ 2026", Channel = "Workshop_Retail", DiscountDefaultPct = 0, ValidFrom = now.AddMonths(-3), IsActive = true },
+                new PriceList { OrgId = org, Code = "PL-DEALER-TIER1", Name = "Bảng giá Đại lý 3S Cấp 1 (Chiết khấu 12%)", Channel = "Dealer_B2B", DiscountDefaultPct = 12, ValidFrom = now.AddMonths(-3), IsActive = true },
+                new PriceList { OrgId = org, Code = "PL-WARRANTY-OEM", Name = "Bảng giá Quyết toán Bảo hành Hãng", Channel = "Warranty", DiscountDefaultPct = 18, ValidFrom = now.AddMonths(-3), IsActive = true }
+            );
+            var pli = new List<PriceListItem>();
+            foreach (var sku in new[] { "PT-OIL-5W30", "PT-FILTER-OIL", "PT-BRAKE-PAD", "PT-BATT-60AH", "PT-LITHIUM-PACK", "PT-LED-TUC" })
+            {
+                if (!partsBySku.TryGetValue(sku, out var p)) continue;
+                pli.Add(new PriceListItem { OrgId = org, PriceListCode = "PL-DEALER-TIER1", PartSku = p.Sku, MinQty = 10, UnitPrice = p.Price, DiscountPct = 12m, NetPrice = Math.Round(p.Price * 0.88m, 0) });
+            }
+            db.PriceListItems.AddRange(pli);
+            await db.SaveChangesAsync();
+        }
+
+        // PartLots (bao gồm lô Pin LFP & ắc quy AGM cảnh báo sạc > 60 ngày)
+        if (!await db.PartLots.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            db.PartLots.AddRange(
+                new PartLot { OrgId = org, PartSku = "PT-OIL-5W30", LotNo = "LOT-SH2601A", ManufacturedDate = now.AddMonths(-4), ExpiryDate = now.AddYears(3), SupplierCode = "NCC-SHELL", GrnNo = "GRN-260301", Status = "Active" },
+                new PartLot { OrgId = org, PartSku = "PT-COOLANT-4L", LotNo = "LOT-CL2601B", ManufacturedDate = now.AddMonths(-5), ExpiryDate = now.AddMonths(18), SupplierCode = "NCC-SHELL", GrnNo = "GRN-260301", Status = "Active" },
+                new PartLot { OrgId = org, PartSku = "PT-BATT-60AH", LotNo = "LOT-AGM2511", ManufacturedDate = now.AddMonths(-6), ExpiryDate = now.AddMonths(18), LastChargeDate = now.AddDays(-74), SupplierCode = "NCC-LFP", GrnNo = "GRN-260302", Status = "RechargeDue" },
+                new PartLot { OrgId = org, PartSku = "PT-LITHIUM-PACK", LotNo = "LOT-LFP2512", ManufacturedDate = now.AddMonths(-5), ExpiryDate = now.AddYears(5), LastChargeDate = now.AddDays(-68), SupplierCode = "NCC-LFP", GrnNo = "GRN-260302", Status = "RechargeDue" },
+                new PartLot { OrgId = org, PartSku = "PT-BRAKE-PAD", LotNo = "LOT-MB2602", ManufacturedDate = now.AddMonths(-2), SupplierCode = "NCC-MOBIS", GrnNo = "GRN-260303", Status = "Active" }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // PartBinBalances (đồng bộ theo các SKU trong kho và Quarantine Q1-01)
+        if (!await db.PartBinBalances.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            var balances = partsBySku.Values.Select(p => new PartBinBalance
+            {
+                OrgId = org, PartSku = p.Sku, WarehouseCode = p.WarehouseCode,
+                BinCode = string.IsNullOrWhiteSpace(p.LocationBin) ? "A1-01" : p.LocationBin!,
+                LotNo = p.Sku == "PT-BATT-60AH" ? "LOT-AGM2511" : p.Sku == "PT-LITHIUM-PACK" ? "LOT-LFP2512" : p.Sku == "PT-OIL-5W30" ? "LOT-SH2601A" : "DEFAULT",
+                StockCondition = "Good", QtyOnHand = p.StockQty, QtyReserved = p.ReservedQty, LastCountedAt = now.AddDays(-6)
+            }).ToList();
+            balances.Add(new PartBinBalance { OrgId = org, PartSku = "PT-AIR-FILT", WarehouseCode = "KHO-PT01", BinCode = "Q1-01", LotNo = "LOT-IQC-HOLD", StockCondition = "Quarantine", QtyOnHand = 2, QtyReserved = 0, LastCountedAt = now.AddDays(-2) });
+            db.PartBinBalances.AddRange(balances);
+            await db.SaveChangesAsync();
+        }
+
+        // PurchaseRequisitions
+        if (!await db.PurchaseRequisitions.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            var pr1 = new PurchaseRequisition { OrgId = org, PrNo = "PR-2603-01", WarehouseCode = "KHO-PT01", SupplierCode = "NCC-MOBIS", Status = "ConvertedToPo", TotalEstimatedCost = 26_400_000m, RequestedBy = "Auto ROP Engine", ApprovedBy = "Giám đốc Chuỗi cung ứng", ApprovedAt = now.AddDays(-4), ConvertedPoNo = "PO-NCC-260301", CreatedAt = now.AddDays(-4) };
+            db.PurchaseRequisitions.Add(pr1);
+            await db.SaveChangesAsync();
+            db.PurchaseRequisitionLines.AddRange(
+                new PurchaseRequisitionLine { OrgId = org, PurchaseRequisitionId = pr1.Id, Sku = "PT-BRAKE-PAD", PartName = "Bộ má phanh đĩa trước (Accent/Creta)", AvailableQty = 12, RopQty = 20, SuggestedQty = 30, UnitCost = 640_000m, LineTotal = 19_200_000m },
+                new PurchaseRequisitionLine { OrgId = org, PurchaseRequisitionId = pr1.Id, Sku = "PT-AIR-FILT", PartName = "Lọc gió động cơ Tucson/SantaFe", AvailableQty = 8, RopQty = 25, SuggestedQty = 40, UnitCost = 180_000m, LineTotal = 7_200_000m }
+            );
+            var pr2 = new PurchaseRequisition { OrgId = org, PrNo = "PR-2603-02", WarehouseCode = "KHO-PT01", SupplierCode = "NCC-BOSCH", Status = "Approved", TotalEstimatedCost = 22_040_000m, RequestedBy = "Nguyễn Văn Hùng", ApprovedBy = "Giám đốc Chuỗi cung ứng", ApprovedAt = now.AddDays(-1), Note = "Bổ sung gạt mưa & đĩa phanh mùa mưa", CreatedAt = now.AddDays(-1) };
+            db.PurchaseRequisitions.Add(pr2);
+            await db.SaveChangesAsync();
+            db.PurchaseRequisitionLines.AddRange(
+                new PurchaseRequisitionLine { OrgId = org, PurchaseRequisitionId = pr2.Id, Sku = "PT-WIPER-24", PartName = "Chổi gạt mưa trước silicon 24\"", AvailableQty = 6, RopQty = 16, SuggestedQty = 24, UnitCost = 290_000m, LineTotal = 6_960_000m },
+                new PurchaseRequisitionLine { OrgId = org, PurchaseRequisitionId = pr2.Id, Sku = "PT-ROTOR-FR", PartName = "Đĩa phanh trước thông gió 305mm", AvailableQty = 7, RopQty = 10, SuggestedQty = 13, UnitCost = 1_150_000m, LineTotal = 14_950_000m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // GoodsReceipts (GRN + IQC + 3-Way Match)
+        if (!await db.GoodsReceipts.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            var grn1 = new GoodsReceipt { OrgId = org, GrnNo = "GRN-260301", PoNo = "PO-NCC-260303", SupplierCode = "NCC-SHELL", WarehouseCode = "KHO-PT01", Status = "Matched3Way", InvoiceNo = "HD-SHELL-8812", InvoiceAmount = 40_480_000m, PoAmount = 40_480_000m, AcceptedAmount = 36_800_000m, VariancePct = 0m, MatchStatus = "Matched", InspectedBy = "Thủ kho IQC", PostedAt = now.AddDays(-1), CreatedAt = now.AddDays(-2) };
+            db.GoodsReceipts.Add(grn1);
+            await db.SaveChangesAsync();
+            db.GoodsReceiptLines.AddRange(
+                new GoodsReceiptLine { OrgId = org, GoodsReceiptId = grn1.Id, Sku = "PT-OIL-5W30", PartName = "Dầu động cơ tổng hợp 5W30 4L", OrderedQty = 80, ReceivedQty = 80, AcceptedQty = 80, RejectedQty = 0, TargetBinCode = "A1-01", LotNo = "LOT-SH2601A", UnitCost = 340_000m, IqcNote = "Tem chống giả & seal nắp đạt 100%" },
+                new GoodsReceiptLine { OrgId = org, GoodsReceiptId = grn1.Id, Sku = "PT-COOLANT-4L", PartName = "Nước làm mát động cơ LLC-2 4L", OrderedQty = 40, ReceivedQty = 40, AcceptedQty = 40, RejectedQty = 0, TargetBinCode = "A1-08", LotNo = "LOT-CL2601B", UnitCost = 240_000m, IqcNote = "Đạt chuẩn" }
+            );
+            var grn2 = new GoodsReceipt { OrgId = org, GrnNo = "GRN-260302", PoNo = "PO-NCC-260301", SupplierCode = "NCC-MOBIS", WarehouseCode = "KHO-PT01", Status = "IQC_Inspecting", InvoiceNo = "HD-MOBIS-2603", InvoiceAmount = 26_400_000m, PoAmount = 26_400_000m, AcceptedAmount = 0m, MatchStatus = "Pending", InspectedBy = "Thủ kho PT", Note = "Xe tải NCC Mobis giao cổng số 2", CreatedAt = now.AddHours(-5) };
+            db.GoodsReceipts.Add(grn2);
+            await db.SaveChangesAsync();
+            db.GoodsReceiptLines.AddRange(
+                new GoodsReceiptLine { OrgId = org, GoodsReceiptId = grn2.Id, Sku = "PT-BRAKE-PAD", PartName = "Bộ má phanh đĩa trước (Accent/Creta)", OrderedQty = 30, ReceivedQty = 30, AcceptedQty = 0, RejectedQty = 0, TargetBinCode = "B2-03", LotNo = "LOT-MB2603", UnitCost = 640_000m },
+                new GoodsReceiptLine { OrgId = org, GoodsReceiptId = grn2.Id, Sku = "PT-AIR-FILT", PartName = "Lọc gió động cơ Tucson/SantaFe", OrderedQty = 40, ReceivedQty = 40, AcceptedQty = 0, RejectedQty = 0, TargetBinCode = "A2-02", LotNo = "LOT-MB2603", UnitCost = 180_000m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // CoreReturns (Thu hồi xác phụ tùng cũ)
+        if (!await db.CoreReturns.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            db.CoreReturns.AddRange(
+                new CoreReturn { OrgId = org, CoreNo = "CORE-2603-01", ReqNo = "REQ-RO-001", RoNo = "RO26030101", Sku = "PT-BATT-60AH", PartName = "Ắc quy AGM 12V-60Ah chính hãng", TechnicianName = "Nguyễn Văn Hùng", CoreBinCode = "X1-01", Qty = 1, Status = "ReceivedAtCoreBin", CoreValue = 450_000m, InspectionNote = "Thu hồi bình cũ đúng số seri", CreatedAt = now.AddDays(-2), ReceivedAt = now.AddDays(-1) },
+                new CoreReturn { OrgId = org, CoreNo = "CORE-2603-02", ReqNo = "REQ-RO-003", RoNo = "RO26030103", Sku = "PT-LITHIUM-PACK", PartName = "Pin Lithium thay thế 12V-45Ah LiFePO4", TechnicianName = "Bùi Hoàng Long", CoreBinCode = "X1-01", Qty = 1, Status = "PendingFromTech", CoreValue = 1_200_000m, WarrantyClaimNo = "WC-HYU-260308", InspectionNote = "Chờ KTV nộp xác pin bảo hành về quầy Core", CreatedAt = now.AddDays(-1) },
+                new CoreReturn { OrgId = org, CoreNo = "CORE-2603-03", ReqNo = "REQ-RO-001", RoNo = "RO26030101", Sku = "PT-LED-TUC", PartName = "Cụm đèn pha LED trái Tucson", TechnicianName = "Trần Minh Tuấn", CoreBinCode = "X1-01", Qty = 1, Status = "ReturnedToOem", CoreValue = 2_800_000m, WarrantyClaimNo = "WC-HYU-260290", InspectionNote = "Đã hoàn trả xác đèn lỗi về nhà máy Hyundai Mobis", CreatedAt = now.AddDays(-6), ReceivedAt = now.AddDays(-5), ClosedAt = now.AddDays(-3) }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        // SalesReturns (RMA B2B)
+        if (!await db.SalesReturns.IgnoreQueryFilters().AnyAsync(x => x.OrgId == org))
+        {
+            var rma1 = new SalesReturn { OrgId = org, RmaNo = "RMA-260301", OrderNo = "PO26030104", DealerCode = "VN001", WarehouseCode = "KHO-PT01", Status = "Restocked", TotalRefund = 640_000m, Reason = "Đại lý đặt nhầm 2 lọc điều hòa mã cũ", CreatedBy = "Nguyễn Hoàng Nam", CreatedAt = now.AddDays(-3), ProcessedAt = now.AddDays(-2) };
+            db.SalesReturns.Add(rma1);
+            await db.SaveChangesAsync();
+            db.SalesReturnLines.Add(new SalesReturnLine { OrgId = org, SalesReturnId = rma1.Id, Sku = "PT-CABIN-FILT", PartName = "Lọc gió điều hòa than hoạt tính", Qty = 2, UnitPrice = 320_000m, Condition = "Good", LineRefund = 640_000m });
+            await db.SaveChangesAsync();
+        }
     }
 
     private static async Task MigrateSqliteAutoAsync(AppDbContext db)
@@ -446,17 +624,48 @@ public static class Seeder
             "ALTER TABLE Parts ADD COLUMN ReorderPoint INTEGER NOT NULL DEFAULT 15",
             "ALTER TABLE Parts ADD COLUMN LeadTimeDays INTEGER NOT NULL DEFAULT 5",
             "ALTER TABLE Parts ADD COLUMN AbcClass TEXT NOT NULL DEFAULT 'B'",
+            "ALTER TABLE Parts ADD COLUMN XyzClass TEXT NOT NULL DEFAULT 'X'",
+            "ALTER TABLE Parts ADD COLUMN AduQty REAL NOT NULL DEFAULT 1.5",
+            "ALTER TABLE Parts ADD COLUMN SafetyStock INTEGER NOT NULL DEFAULT 6",
             "ALTER TABLE Parts ADD COLUMN RequiresCoreReturn INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE Parts ADD COLUMN IsHazmat INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE Parts ADD COLUMN LastMovedAt TEXT NULL",
             "ALTER TABLE Parts ADD COLUMN UpdatedAt TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE StockMovements ADD COLUMN UnitCost REAL NOT NULL DEFAULT 0",
             "ALTER TABLE StockMovements ADD COLUMN BinCode TEXT NULL",
-            "ALTER TABLE Orders ADD COLUMN Note TEXT NULL"
+            "ALTER TABLE Orders ADD COLUMN Note TEXT NULL",
+            "ALTER TABLE Orders ADD COLUMN CreditOverrideApproved INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE Orders ADD COLUMN CreditOverrideReason TEXT NULL",
+            "ALTER TABLE Orders ADD COLUMN InvoiceNo TEXT NULL",
+            "CREATE TABLE IF NOT EXISTS PartLots (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, PartSku TEXT NOT NULL, LotNo TEXT NOT NULL, ManufacturedDate TEXT NOT NULL, ExpiryDate TEXT, LastChargeDate TEXT, SupplierCode TEXT, GrnNo TEXT, Status TEXT NOT NULL DEFAULT 'Active', CreatedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS PartBinBalances (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, PartSku TEXT NOT NULL, WarehouseCode TEXT NOT NULL, BinCode TEXT NOT NULL, LotNo TEXT NOT NULL DEFAULT 'DEFAULT', StockCondition TEXT NOT NULL DEFAULT 'Good', QtyOnHand INTEGER NOT NULL DEFAULT 0, QtyReserved INTEGER NOT NULL DEFAULT 0, LastCountedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS BinTransfers (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, TransferNo TEXT NOT NULL, PartSku TEXT NOT NULL, WarehouseCode TEXT NOT NULL, FromBinCode TEXT NOT NULL, ToBinCode TEXT NOT NULL, LotNo TEXT NOT NULL DEFAULT 'DEFAULT', StockCondition TEXT NOT NULL DEFAULT 'Good', Qty INTEGER NOT NULL DEFAULT 0, Reason TEXT, ExecutedBy TEXT, ExecutedAt TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS VehicleModels (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Brand TEXT NOT NULL, ModelName TEXT NOT NULL, YearFrom INTEGER NOT NULL, YearTo INTEGER NOT NULL, EngineCode TEXT NOT NULL, FuelType TEXT NOT NULL, VinPrefix TEXT NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS PartFitments (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, PartSku TEXT NOT NULL, VehicleModelId INTEGER NOT NULL, ModelLabel TEXT NOT NULL, PositionNote TEXT NOT NULL, QtyPerVehicle INTEGER NOT NULL DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS PartSupersessions (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, OldSku TEXT NOT NULL, NewSku TEXT NOT NULL, Direction TEXT NOT NULL DEFAULT 'OneWay', EffectiveDate TEXT NOT NULL, Reason TEXT NOT NULL DEFAULT '')",
+            "CREATE TABLE IF NOT EXISTS PriceLists (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, Name TEXT NOT NULL, Channel TEXT NOT NULL, DiscountDefaultPct REAL NOT NULL DEFAULT 0, ValidFrom TEXT NOT NULL, ValidTo TEXT, IsActive INTEGER NOT NULL DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS PriceListItems (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, PriceListCode TEXT NOT NULL, PartSku TEXT NOT NULL, MinQty INTEGER NOT NULL DEFAULT 1, UnitPrice REAL NOT NULL DEFAULT 0, DiscountPct REAL NOT NULL DEFAULT 0, NetPrice REAL NOT NULL DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS UnitMasters (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, Name TEXT NOT NULL, BaseUnitCode TEXT, ConversionFactor INTEGER NOT NULL DEFAULT 1, Description TEXT)",
+            "CREATE TABLE IF NOT EXISTS AdjustmentReasons (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, Name TEXT NOT NULL, AccountCode TEXT NOT NULL DEFAULT '632', RequiresApproval INTEGER NOT NULL DEFAULT 1, MaxAutoValue REAL NOT NULL DEFAULT 2000000)",
+            "CREATE TABLE IF NOT EXISTS CarrierMasters (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, Code TEXT NOT NULL, Name TEXT NOT NULL, TrackingUrlTemplate TEXT, ContactPhone TEXT, CodSupported INTEGER NOT NULL DEFAULT 1, AvgTransitDays INTEGER NOT NULL DEFAULT 2)",
+            "CREATE TABLE IF NOT EXISTS PurchaseRequisitions (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, PrNo TEXT NOT NULL, WarehouseCode TEXT NOT NULL, SupplierCode TEXT NOT NULL, Status TEXT NOT NULL DEFAULT 'Draft', TotalEstimatedCost REAL NOT NULL DEFAULT 0, RequestedBy TEXT NOT NULL, ApprovedBy TEXT, ConvertedPoNo TEXT, Note TEXT, CreatedAt TEXT NOT NULL, ApprovedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS PurchaseRequisitionLines (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, PurchaseRequisitionId INTEGER NOT NULL, Sku TEXT NOT NULL, PartName TEXT NOT NULL, AvailableQty INTEGER NOT NULL DEFAULT 0, RopQty INTEGER NOT NULL DEFAULT 0, SuggestedQty INTEGER NOT NULL DEFAULT 0, UnitCost REAL NOT NULL DEFAULT 0, LineTotal REAL NOT NULL DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS GoodsReceipts (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, GrnNo TEXT NOT NULL, PoNo TEXT NOT NULL, SupplierCode TEXT NOT NULL, WarehouseCode TEXT NOT NULL, Status TEXT NOT NULL DEFAULT 'Receiving', InvoiceNo TEXT, InvoiceAmount REAL NOT NULL DEFAULT 0, PoAmount REAL NOT NULL DEFAULT 0, AcceptedAmount REAL NOT NULL DEFAULT 0, VariancePct REAL NOT NULL DEFAULT 0, MatchStatus TEXT NOT NULL DEFAULT 'Pending', InspectedBy TEXT, Note TEXT, CreatedAt TEXT NOT NULL, PostedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS GoodsReceiptLines (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, GoodsReceiptId INTEGER NOT NULL, Sku TEXT NOT NULL, PartName TEXT NOT NULL, OrderedQty INTEGER NOT NULL DEFAULT 0, ReceivedQty INTEGER NOT NULL DEFAULT 0, AcceptedQty INTEGER NOT NULL DEFAULT 0, RejectedQty INTEGER NOT NULL DEFAULT 0, TargetBinCode TEXT NOT NULL, LotNo TEXT NOT NULL DEFAULT '', UnitCost REAL NOT NULL DEFAULT 0, ExpiryDate TEXT, IqcNote TEXT)",
+            "CREATE TABLE IF NOT EXISTS CoreReturns (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, CoreNo TEXT NOT NULL, ReqNo TEXT NOT NULL, RoNo TEXT NOT NULL, Sku TEXT NOT NULL, PartName TEXT NOT NULL, TechnicianName TEXT NOT NULL, CoreBinCode TEXT NOT NULL DEFAULT 'X1-01', Qty INTEGER NOT NULL DEFAULT 1, Status TEXT NOT NULL DEFAULT 'PendingFromTech', CoreValue REAL NOT NULL DEFAULT 0, WarrantyClaimNo TEXT, InspectionNote TEXT, CreatedAt TEXT NOT NULL, ReceivedAt TEXT, ClosedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS SalesReturns (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, RmaNo TEXT NOT NULL, OrderNo TEXT NOT NULL, DealerCode TEXT NOT NULL, WarehouseCode TEXT NOT NULL DEFAULT 'KHO-PT01', Status TEXT NOT NULL DEFAULT 'Requested', TotalRefund REAL NOT NULL DEFAULT 0, Reason TEXT NOT NULL DEFAULT '', CreatedBy TEXT, CreatedAt TEXT NOT NULL, ProcessedAt TEXT)",
+            "CREATE TABLE IF NOT EXISTS SalesReturnLines (Id INTEGER PRIMARY KEY AUTOINCREMENT, OrgId TEXT NOT NULL, SalesReturnId INTEGER NOT NULL, Sku TEXT NOT NULL, PartName TEXT NOT NULL, Qty INTEGER NOT NULL DEFAULT 0, UnitPrice REAL NOT NULL DEFAULT 0, Condition TEXT NOT NULL DEFAULT 'Good', LineRefund REAL NOT NULL DEFAULT 0)"
         };
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) await conn.OpenAsync();
         foreach (var s in sqls)
         {
-            try { await db.Database.ExecuteSqlRawAsync(s); }
+            try
+            {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = s;
+                await cmd.ExecuteNonQueryAsync();
+            }
             catch (Exception ex) { Log.Debug("SQLite schema check ({Sql}): {Msg}", s, ex.Message); }
         }
     }
@@ -482,6 +691,9 @@ public static class Seeder
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"ReorderPoint\" integer NOT NULL DEFAULT 15",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"LeadTimeDays\" integer NOT NULL DEFAULT 5",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"AbcClass\" text NOT NULL DEFAULT 'B'",
+            "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"XyzClass\" text NOT NULL DEFAULT 'X'",
+            "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"AduQty\" numeric NOT NULL DEFAULT 1.5",
+            "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"SafetyStock\" integer NOT NULL DEFAULT 6",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"RequiresCoreReturn\" boolean NOT NULL DEFAULT false",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"IsHazmat\" boolean NOT NULL DEFAULT false",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"LastMovedAt\" timestamp NULL",
@@ -489,45 +701,71 @@ public static class Seeder
             "ALTER TABLE public.\"StockMovements\" ADD COLUMN IF NOT EXISTS \"UnitCost\" numeric NOT NULL DEFAULT 0",
             "ALTER TABLE public.\"StockMovements\" ADD COLUMN IF NOT EXISTS \"BinCode\" text NULL",
             "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"Note\" text NULL",
+            "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"CreditOverrideApproved\" boolean NOT NULL DEFAULT false",
+            "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"CreditOverrideReason\" text NULL",
+            "ALTER TABLE public.\"Orders\" ADD COLUMN IF NOT EXISTS \"InvoiceNo\" text NULL",
 
             "CREATE TABLE IF NOT EXISTS public.\"PartCategories\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL, \"Name\" text NOT NULL, \"Description\" text NULL, \"DefaultVatRate\" integer NOT NULL DEFAULT 8, \"DefaultMinStock\" integer NOT NULL DEFAULT 10, \"AbcPolicy\" text NOT NULL DEFAULT 'B', \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PartCategories_OrgId_Code\" ON public.\"PartCategories\"(\"OrgId\", \"Code\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"Warehouses\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL, \"Name\" text NOT NULL, \"WarehouseType\" text NOT NULL DEFAULT 'Hub', \"Address\" text NULL, \"Province\" text NULL, \"ManagerName\" text NULL, \"Phone\" text NULL, \"IsDefault\" boolean NOT NULL DEFAULT false, \"IsActive\" boolean NOT NULL DEFAULT true, \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Warehouses_OrgId_Code\" ON public.\"Warehouses\"(\"OrgId\", \"Code\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"WarehouseBins\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"WarehouseCode\" text NOT NULL, \"ZoneCode\" text NOT NULL, \"BinCode\" text NOT NULL, \"BinType\" text NOT NULL DEFAULT 'Pick', \"MaxWeightKg\" numeric NOT NULL DEFAULT 500, \"OccupancyPct\" integer NOT NULL DEFAULT 40, \"AllowHazmat\" boolean NOT NULL DEFAULT false, \"IsLocked\" boolean NOT NULL DEFAULT false, \"Notes\" text NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_WarehouseBins_OrgId_WarehouseCode_BinCode\" ON public.\"WarehouseBins\"(\"OrgId\", \"WarehouseCode\", \"BinCode\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"Suppliers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL, \"Name\" text NOT NULL, \"TaxCode\" text NULL, \"SupplierType\" text NOT NULL DEFAULT 'OEM', \"ContactName\" text NULL, \"Phone\" text NULL, \"Email\" text NULL, \"Address\" text NULL, \"PaymentTermDays\" integer NOT NULL DEFAULT 30, \"LeadTimeDays\" integer NOT NULL DEFAULT 5, \"RatingScore\" numeric NOT NULL DEFAULT 4.6, \"OnTimeRate\" numeric NOT NULL DEFAULT 94.5, \"Status\" text NOT NULL DEFAULT 'Active', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Suppliers_OrgId_Code\" ON public.\"Suppliers\"(\"OrgId\", \"Code\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"Dealers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"DealerCode\" text NOT NULL, \"Name\" text NOT NULL, \"TaxCode\" text NULL, \"DealerTier\" text NOT NULL DEFAULT 'Tier1_3S', \"ContactName\" text NULL, \"Phone\" text NULL, \"Email\" text NULL, \"Address\" text NULL, \"CreditLimit\" numeric NOT NULL DEFAULT 500000000, \"CurrentDebt\" numeric NOT NULL DEFAULT 0, \"MaxOverdueDays\" integer NOT NULL DEFAULT 30, \"CreditStatus\" text NOT NULL DEFAULT 'Normal', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_Dealers_OrgId_DealerCode\" ON public.\"Dealers\"(\"OrgId\", \"DealerCode\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"PurchaseOrders\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PoNo\" text NOT NULL, \"SupplierCode\" text NOT NULL, \"SupplierName\" text NOT NULL, \"WarehouseCode\" text NOT NULL DEFAULT 'KHO-PT01', \"Status\" integer NOT NULL DEFAULT 0, \"IsAutoReorder\" boolean NOT NULL DEFAULT false, \"Subtotal\" numeric NOT NULL DEFAULT 0, \"VatTotal\" numeric NOT NULL DEFAULT 0, \"GrandTotal\" numeric NOT NULL DEFAULT 0, \"Note\" text NULL, \"ExpectedDate\" timestamp NULL, \"CreatedBy\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ApprovedAt\" timestamp NULL, \"OrderedAt\" timestamp NULL, \"ReceivedAt\" timestamp NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PurchaseOrders_OrgId_PoNo\" ON public.\"PurchaseOrders\"(\"OrgId\", \"PoNo\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"PurchaseOrderLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PurchaseOrderId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"Unit\" text NOT NULL DEFAULT 'Cái', \"OrderedQty\" integer NOT NULL DEFAULT 0, \"ReceivedQty\" integer NOT NULL DEFAULT 0, \"UnitCost\" numeric NOT NULL DEFAULT 0, \"VatRate\" integer NOT NULL DEFAULT 8, \"LineTotal\" numeric NOT NULL DEFAULT 0)",
-
             "CREATE TABLE IF NOT EXISTS public.\"WorkshopRequisitions\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"ReqNo\" text NOT NULL, \"RoNo\" text NOT NULL, \"Vin\" text NULL, \"LicensePlate\" text NULL, \"VehicleModel\" text NULL, \"AdvisorName\" text NOT NULL DEFAULT '', \"TechnicianName\" text NOT NULL DEFAULT '', \"Priority\" text NOT NULL DEFAULT 'Normal', \"WarehouseCode\" text NOT NULL DEFAULT 'KHO-PT01', \"Status\" integer NOT NULL DEFAULT 0, \"TotalCost\" numeric NOT NULL DEFAULT 0, \"TotalSell\" numeric NOT NULL DEFAULT 0, \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ReservedAt\" timestamp NULL, \"IssuedAt\" timestamp NULL, \"ReturnedAt\" timestamp NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_WorkshopRequisitions_OrgId_ReqNo\" ON public.\"WorkshopRequisitions\"(\"OrgId\", \"ReqNo\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"WorkshopReqLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"RequisitionId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"Unit\" text NOT NULL DEFAULT 'Cái', \"LocationBin\" text NULL, \"RequestedQty\" integer NOT NULL DEFAULT 0, \"ReservedQty\" integer NOT NULL DEFAULT 0, \"IssuedQty\" integer NOT NULL DEFAULT 0, \"ReturnedQty\" integer NOT NULL DEFAULT 0, \"UnitCost\" numeric NOT NULL DEFAULT 0, \"UnitPrice\" numeric NOT NULL DEFAULT 0, \"RequiresCoreReturn\" boolean NOT NULL DEFAULT false, \"CoreReturned\" boolean NOT NULL DEFAULT false)",
-
             "CREATE TABLE IF NOT EXISTS public.\"StockTransfers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"TransferNo\" text NOT NULL, \"FromWarehouseCode\" text NOT NULL, \"ToWarehouseCode\" text NOT NULL, \"CarrierName\" text NULL, \"TrackingNo\" text NULL, \"Status\" integer NOT NULL DEFAULT 0, \"TotalValue\" numeric NOT NULL DEFAULT 0, \"Note\" text NULL, \"DiscrepancyNote\" text NULL, \"CreatedBy\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"DispatchedAt\" timestamp NULL, \"ReceivedAt\" timestamp NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_StockTransfers_OrgId_TransferNo\" ON public.\"StockTransfers\"(\"OrgId\", \"TransferNo\")",
-
             "CREATE TABLE IF NOT EXISTS public.\"StockTransferLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"TransferId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"Unit\" text NOT NULL DEFAULT 'Cái', \"SentQty\" integer NOT NULL DEFAULT 0, \"ReceivedQty\" integer NOT NULL DEFAULT 0, \"DamagedQty\" integer NOT NULL DEFAULT 0, \"UnitCost\" numeric NOT NULL DEFAULT 0, \"LineValue\" numeric NOT NULL DEFAULT 0)",
-
             "CREATE TABLE IF NOT EXISTS public.\"CycleCountSheets\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"CountNo\" text NOT NULL, \"WarehouseCode\" text NOT NULL, \"AbcScope\" text NOT NULL DEFAULT 'All', \"BlindCount\" boolean NOT NULL DEFAULT true, \"Status\" integer NOT NULL DEFAULT 0, \"TotalSystemQty\" integer NOT NULL DEFAULT 0, \"TotalCountedQty\" integer NOT NULL DEFAULT 0, \"TotalVarianceQty\" integer NOT NULL DEFAULT 0, \"TotalVarianceValue\" numeric NOT NULL DEFAULT 0, \"Note\" text NULL, \"CreatedBy\" text NULL, \"ApprovedBy\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"SubmittedAt\" timestamp NULL, \"ApprovedAt\" timestamp NULL)",
             "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_CycleCountSheets_OrgId_CountNo\" ON public.\"CycleCountSheets\"(\"OrgId\", \"CountNo\")",
+            "CREATE TABLE IF NOT EXISTS public.\"CycleCountLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"CycleCountId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"LocationBin\" text NULL, \"SystemQty\" integer NOT NULL DEFAULT 0, \"CountedQty\" integer NOT NULL DEFAULT 0, \"VarianceQty\" integer NOT NULL DEFAULT 0, \"UnitCost\" numeric NOT NULL DEFAULT 0, \"VarianceValue\" numeric NOT NULL DEFAULT 0, \"Reason\" text NULL)",
 
-            "CREATE TABLE IF NOT EXISTS public.\"CycleCountLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"CycleCountId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"LocationBin\" text NULL, \"SystemQty\" integer NOT NULL DEFAULT 0, \"CountedQty\" integer NOT NULL DEFAULT 0, \"VarianceQty\" integer NOT NULL DEFAULT 0, \"UnitCost\" numeric NOT NULL DEFAULT 0, \"VarianceValue\" numeric NOT NULL DEFAULT 0, \"Reason\" text NULL)"
+            "CREATE TABLE IF NOT EXISTS public.\"PartLots\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PartSku\" text NOT NULL, \"LotNo\" text NOT NULL, \"ManufacturedDate\" timestamp NOT NULL DEFAULT now(), \"ExpiryDate\" timestamp NULL, \"LastChargeDate\" timestamp NULL, \"SupplierCode\" text NULL, \"GrnNo\" text NULL, \"Status\" text NOT NULL DEFAULT 'Active', \"CreatedAt\" timestamp NOT NULL DEFAULT now())",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PartLots_OrgId_PartSku_LotNo\" ON public.\"PartLots\"(\"OrgId\", \"PartSku\", \"LotNo\")",
+            "CREATE TABLE IF NOT EXISTS public.\"PartBinBalances\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PartSku\" text NOT NULL, \"WarehouseCode\" text NOT NULL, \"BinCode\" text NOT NULL, \"LotNo\" text NOT NULL DEFAULT 'DEFAULT', \"StockCondition\" text NOT NULL DEFAULT 'Good', \"QtyOnHand\" integer NOT NULL DEFAULT 0, \"QtyReserved\" integer NOT NULL DEFAULT 0, \"LastCountedAt\" timestamp NULL)",
+            "CREATE TABLE IF NOT EXISTS public.\"BinTransfers\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"TransferNo\" text NOT NULL, \"PartSku\" text NOT NULL, \"WarehouseCode\" text NOT NULL, \"FromBinCode\" text NOT NULL, \"ToBinCode\" text NOT NULL, \"LotNo\" text NOT NULL DEFAULT 'DEFAULT', \"StockCondition\" text NOT NULL DEFAULT 'Good', \"Qty\" integer NOT NULL DEFAULT 0, \"Reason\" text NULL, \"ExecutedBy\" text NULL, \"ExecutedAt\" timestamp NOT NULL DEFAULT now())",
+            "CREATE TABLE IF NOT EXISTS public.\"VehicleModels\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Brand\" text NOT NULL, \"ModelName\" text NOT NULL, \"YearFrom\" integer NOT NULL DEFAULT 2020, \"YearTo\" integer NOT NULL DEFAULT 2026, \"EngineCode\" text NOT NULL DEFAULT '', \"FuelType\" text NOT NULL DEFAULT 'ICE', \"VinPrefix\" text NOT NULL DEFAULT '')",
+            "CREATE TABLE IF NOT EXISTS public.\"PartFitments\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PartSku\" text NOT NULL, \"VehicleModelId\" bigint NOT NULL, \"ModelLabel\" text NOT NULL DEFAULT '', \"PositionNote\" text NOT NULL DEFAULT '', \"QtyPerVehicle\" integer NOT NULL DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS public.\"PartSupersessions\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"OldSku\" text NOT NULL, \"NewSku\" text NOT NULL, \"Direction\" text NOT NULL DEFAULT 'OneWay', \"EffectiveDate\" timestamp NOT NULL DEFAULT now(), \"Reason\" text NOT NULL DEFAULT '')",
+            "CREATE TABLE IF NOT EXISTS public.\"PriceLists\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL, \"Name\" text NOT NULL, \"Channel\" text NOT NULL DEFAULT 'Dealer_B2B', \"DiscountDefaultPct\" numeric NOT NULL DEFAULT 0, \"ValidFrom\" timestamp NOT NULL DEFAULT now(), \"ValidTo\" timestamp NULL, \"IsActive\" boolean NOT NULL DEFAULT true)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PriceLists_OrgId_Code\" ON public.\"PriceLists\"(\"OrgId\", \"Code\")",
+            "CREATE TABLE IF NOT EXISTS public.\"PriceListItems\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PriceListCode\" text NOT NULL, \"PartSku\" text NOT NULL, \"MinQty\" integer NOT NULL DEFAULT 1, \"UnitPrice\" numeric NOT NULL DEFAULT 0, \"DiscountPct\" numeric NOT NULL DEFAULT 0, \"NetPrice\" numeric NOT NULL DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS public.\"UnitMasters\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL, \"Name\" text NOT NULL, \"BaseUnitCode\" text NULL, \"ConversionFactor\" integer NOT NULL DEFAULT 1, \"Description\" text NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_UnitMasters_OrgId_Code\" ON public.\"UnitMasters\"(\"OrgId\", \"Code\")",
+            "CREATE TABLE IF NOT EXISTS public.\"AdjustmentReasons\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL, \"Name\" text NOT NULL, \"AccountCode\" text NOT NULL DEFAULT '632', \"RequiresApproval\" boolean NOT NULL DEFAULT true, \"MaxAutoValue\" numeric NOT NULL DEFAULT 2000000)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_AdjustmentReasons_OrgId_Code\" ON public.\"AdjustmentReasons\"(\"OrgId\", \"Code\")",
+            "CREATE TABLE IF NOT EXISTS public.\"CarrierMasters\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"Code\" text NOT NULL, \"Name\" text NOT NULL, \"TrackingUrlTemplate\" text NULL, \"ContactPhone\" text NULL, \"CodSupported\" boolean NOT NULL DEFAULT true, \"AvgTransitDays\" integer NOT NULL DEFAULT 2)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_CarrierMasters_OrgId_Code\" ON public.\"CarrierMasters\"(\"OrgId\", \"Code\")",
+            "CREATE TABLE IF NOT EXISTS public.\"PurchaseRequisitions\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PrNo\" text NOT NULL, \"WarehouseCode\" text NOT NULL DEFAULT 'KHO-PT01', \"SupplierCode\" text NOT NULL DEFAULT '', \"Status\" text NOT NULL DEFAULT 'Draft', \"TotalEstimatedCost\" numeric NOT NULL DEFAULT 0, \"RequestedBy\" text NOT NULL DEFAULT 'Auto', \"ApprovedBy\" text NULL, \"ConvertedPoNo\" text NULL, \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ApprovedAt\" timestamp NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_PurchaseRequisitions_OrgId_PrNo\" ON public.\"PurchaseRequisitions\"(\"OrgId\", \"PrNo\")",
+            "CREATE TABLE IF NOT EXISTS public.\"PurchaseRequisitionLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"PurchaseRequisitionId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"AvailableQty\" integer NOT NULL DEFAULT 0, \"RopQty\" integer NOT NULL DEFAULT 0, \"SuggestedQty\" integer NOT NULL DEFAULT 0, \"UnitCost\" numeric NOT NULL DEFAULT 0, \"LineTotal\" numeric NOT NULL DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS public.\"GoodsReceipts\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"GrnNo\" text NOT NULL, \"PoNo\" text NOT NULL, \"SupplierCode\" text NOT NULL DEFAULT '', \"WarehouseCode\" text NOT NULL DEFAULT 'KHO-PT01', \"Status\" text NOT NULL DEFAULT 'Receiving', \"InvoiceNo\" text NULL, \"InvoiceAmount\" numeric NOT NULL DEFAULT 0, \"PoAmount\" numeric NOT NULL DEFAULT 0, \"AcceptedAmount\" numeric NOT NULL DEFAULT 0, \"VariancePct\" numeric NOT NULL DEFAULT 0, \"MatchStatus\" text NOT NULL DEFAULT 'Pending', \"InspectedBy\" text NULL, \"Note\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"PostedAt\" timestamp NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_GoodsReceipts_OrgId_GrnNo\" ON public.\"GoodsReceipts\"(\"OrgId\", \"GrnNo\")",
+            "CREATE TABLE IF NOT EXISTS public.\"GoodsReceiptLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"GoodsReceiptId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"OrderedQty\" integer NOT NULL DEFAULT 0, \"ReceivedQty\" integer NOT NULL DEFAULT 0, \"AcceptedQty\" integer NOT NULL DEFAULT 0, \"RejectedQty\" integer NOT NULL DEFAULT 0, \"TargetBinCode\" text NOT NULL DEFAULT 'A1-01', \"LotNo\" text NOT NULL DEFAULT '', \"UnitCost\" numeric NOT NULL DEFAULT 0, \"ExpiryDate\" timestamp NULL, \"IqcNote\" text NULL)",
+            "CREATE TABLE IF NOT EXISTS public.\"CoreReturns\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"CoreNo\" text NOT NULL, \"ReqNo\" text NOT NULL, \"RoNo\" text NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"TechnicianName\" text NOT NULL DEFAULT '', \"CoreBinCode\" text NOT NULL DEFAULT 'X1-01', \"Qty\" integer NOT NULL DEFAULT 1, \"Status\" text NOT NULL DEFAULT 'PendingFromTech', \"CoreValue\" numeric NOT NULL DEFAULT 0, \"WarrantyClaimNo\" text NULL, \"InspectionNote\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ReceivedAt\" timestamp NULL, \"ClosedAt\" timestamp NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_CoreReturns_OrgId_CoreNo\" ON public.\"CoreReturns\"(\"OrgId\", \"CoreNo\")",
+            "CREATE TABLE IF NOT EXISTS public.\"SalesReturns\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"RmaNo\" text NOT NULL, \"OrderNo\" text NOT NULL, \"DealerCode\" text NOT NULL, \"WarehouseCode\" text NOT NULL DEFAULT 'KHO-PT01', \"Status\" text NOT NULL DEFAULT 'Requested', \"TotalRefund\" numeric NOT NULL DEFAULT 0, \"Reason\" text NOT NULL DEFAULT '', \"CreatedBy\" text NULL, \"CreatedAt\" timestamp NOT NULL DEFAULT now(), \"ProcessedAt\" timestamp NULL)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS \"IX_SalesReturns_OrgId_RmaNo\" ON public.\"SalesReturns\"(\"OrgId\", \"RmaNo\")",
+            "CREATE TABLE IF NOT EXISTS public.\"SalesReturnLines\" (\"Id\" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, \"OrgId\" uuid NOT NULL, \"SalesReturnId\" bigint NOT NULL, \"Sku\" text NOT NULL, \"PartName\" text NOT NULL, \"Qty\" integer NOT NULL DEFAULT 0, \"UnitPrice\" numeric NOT NULL DEFAULT 0, \"Condition\" text NOT NULL DEFAULT 'Good', \"LineRefund\" numeric NOT NULL DEFAULT 0)"
         };
+        var conn = db.Database.GetDbConnection();
+        if (conn.State != System.Data.ConnectionState.Open) await conn.OpenAsync();
         foreach (var s in sqls)
         {
-            try { await db.Database.ExecuteSqlRawAsync(s); }
+            try
+            {
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = s;
+                await cmd.ExecuteNonQueryAsync();
+            }
             catch (Exception ex) { Log.Warning("Postgres schema migration ({Sql}): {Msg}", s, ex.Message); }
         }
     }

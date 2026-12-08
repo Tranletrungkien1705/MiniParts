@@ -75,7 +75,7 @@ public sealed class PartsService(AppDbContext db, ITenantContext tenant) : IPart
         p.CompatibleModels, p.PreferredSupplierCode, p.SupersededBySku,
         p.CostPrice, p.Price, p.VatRate, p.StockQty, p.ReservedQty,
         availableQty = Math.Max(0, p.StockQty - p.ReservedQty),
-        p.MinStock, p.MaxStock, p.ReorderPoint, p.LeadTimeDays, p.AbcClass,
+        p.MinStock, p.MaxStock, p.ReorderPoint, p.LeadTimeDays, p.AbcClass, p.XyzClass, p.AduQty, p.SafetyStock,
         p.RequiresCoreReturn, p.IsHazmat,
         lowStock = p.StockQty <= p.MinStock,
         reorderTriggered = (p.StockQty - p.ReservedQty) <= p.ReorderPoint,
@@ -370,8 +370,7 @@ public sealed class PartsService(AppDbContext db, ITenantContext tenant) : IPart
 
         var dealerCode = dto.DealerCode.Trim().ToUpperInvariant();
         var dealer = await db.Dealers.AsNoTracking().FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == dealerCode);
-        if (dealer is { CreditStatus: "Blocked" })
-            throw new InvalidOperationException($"Đại lý {dealerCode} ({dealer.Name}) đang bị KHÓA TÍN DỤNG (Credit Blocked).");
+        // Allow creating Draft order for blocked dealer only with explicit note; ConfirmOrderAsync gates CreditStatus or requires CreditOverride
 
         var orderNo = string.IsNullOrWhiteSpace(dto.OrderNo) ? "SO" + DateTime.Now.ToString("yyMMddHHmmss") + Random.Shared.Next(10, 99) : dto.OrderNo!.Trim();
         var order = new PartsOrder { OrgId = Org, OrderNo = orderNo, DealerCode = dealerCode, Status = PartsOrderStatus.Draft, Note = dto.Note?.Trim() };
@@ -400,8 +399,8 @@ public sealed class PartsService(AppDbContext db, ITenantContext tenant) : IPart
         if (order is null || order.Status != PartsOrderStatus.Draft) return null;
 
         var dealer = await db.Dealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == order.DealerCode);
-        if (dealer != null && (dealer.CreditStatus == "Blocked" || dealer.CurrentDebt + order.Total > dealer.CreditLimit))
-            throw new InvalidOperationException($"Đơn {orderNo} vượt hạn mức công nợ đại lý {order.DealerCode} (Nợ hiện tại {dealer.CurrentDebt:N0} + Đơn {order.Total:N0} > Hạn mức {dealer.CreditLimit:N0}).");
+        if (dealer != null && !order.CreditOverrideApproved && (dealer.CreditStatus == "Blocked" || dealer.CurrentDebt + order.Total > dealer.CreditLimit))
+            throw new InvalidOperationException($"Đơn {orderNo} vượt hạn mức công nợ đại lý {order.DealerCode} (Nợ hiện tại {dealer.CurrentDebt:N0} + Đơn {order.Total:N0} > Hạn mức {dealer.CreditLimit:N0}). Cần Kế toán trưởng duyệt Credit Override.");
 
         var lines = await db.OrderLines.Where(l => l.OrgId == Org && l.OrderId == order.Id).ToListAsync();
         var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
@@ -468,7 +467,7 @@ public sealed class PartsService(AppDbContext db, ITenantContext tenant) : IPart
         if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<PartsOrderStatus>(status, true, out var st)) q = q.Where(o => o.Status == st);
         if (!string.IsNullOrWhiteSpace(dealer)) q = q.Where(o => o.DealerCode == dealer.Trim());
         var items = await q.OrderByDescending(o => o.Id).Take(500)
-            .Select(o => new { o.OrderNo, o.DealerCode, status = o.Status.ToString(), o.Total, o.Note, o.CreatedAt, o.ConfirmedAt, o.ShippedAt }).ToListAsync();
+            .Select(o => new { o.OrderNo, o.DealerCode, status = o.Status.ToString(), o.Total, o.CreditOverrideApproved, o.CreditOverrideReason, o.InvoiceNo, o.Note, o.CreatedAt, o.ConfirmedAt, o.ShippedAt }).ToListAsync();
         return new { count = items.Count, items };
     }
 
@@ -479,6 +478,6 @@ public sealed class PartsService(AppDbContext db, ITenantContext tenant) : IPart
         if (order is null) return null;
         var lines = await db.OrderLines.AsNoTracking().Where(l => l.OrgId == Org && l.OrderId == order.Id)
             .Select(l => new { l.Sku, l.Name, l.Qty, l.UnitPrice, l.LineTotal }).ToListAsync();
-        return new { order.OrderNo, order.DealerCode, status = order.Status.ToString(), order.Total, order.Note, order.CreatedAt, order.ConfirmedAt, order.ShippedAt, lines };
+        return new { order.OrderNo, order.DealerCode, status = order.Status.ToString(), order.Total, order.CreditOverrideApproved, order.CreditOverrideReason, order.InvoiceNo, order.Note, order.CreatedAt, order.ConfirmedAt, order.ShippedAt, lines };
     }
 }
