@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, downloadExport, fmtDT, fmtMoney, fmtNum } from '../api';
 import { SvgBarChart, SvgDonutChart, StatusBadge } from '../components/UiComponents';
+import { VinaWorkflowMap } from '../vinacore-ui/index.js';
 
 export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
   const navigate = useNavigate();
@@ -59,8 +60,103 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
     { label: 'Đã xuất giao', value: stats.ordersShipped || 0, color: '#059669' },
   ];
 
+  const partsPipelineSteps = [
+    {
+      id: 'parts-b1',
+      stepNo: 1,
+      phase: 'input',
+      title: 'Đề xuất Mua hàng (PR) & ROP',
+      subtitle: 'Cảnh báo thiếu Min/Max, phân tích ABC-XYZ & khởi tạo đề xuất PR',
+      role: 'Kho PT',
+      count: stats.lowStockCount || 0,
+      countLabel: 'dưới ROP',
+      status: (stats.lowStockCount || 0) > 0 ? 'warn' : 'ok',
+      route: '/operations/reorder',
+    },
+    {
+      id: 'parts-b2',
+      stepNo: 2,
+      phase: 'input',
+      title: 'Đặt hàng NCC (PO) & ASN',
+      subtitle: 'Phát hành đơn mua PO gửi hãng/OEM và theo dõi thông báo giao ASN',
+      role: 'Mua hàng',
+      count: stats.poOpenCount || 0,
+      countLabel: 'PO mở',
+      status: (stats.poOpenCount || 0) > 0 ? 'warn' : 'ok',
+      route: '/operations/purchase-orders',
+    },
+    {
+      id: 'parts-b3',
+      stepNo: 3,
+      phase: 'process',
+      title: 'IQC Kiểm định & Nhập kho GRN/Bin',
+      subtitle: 'Kiểm định đầu vào IQC, nhập cổng GRN và cất kệ Bin/Lô/Pin LFP',
+      role: 'Thủ kho',
+      count: fmtNum(stats.totalUnits || 0),
+      countLabel: 'tồn vật lý',
+      status: 'ok',
+      route: '/operations/grn',
+    },
+    {
+      id: 'parts-b4',
+      stepNo: 4,
+      phase: 'process',
+      title: 'Tra cứu Thay thế Mã (Supersession) & Giữ hàng',
+      subtitle: 'Truy vết chuỗi mã OEM thay thế, Fitment dòng xe & giữ chỗ tồn',
+      role: 'Cố vấn',
+      count: fmtNum(stats.reservedUnits || 0),
+      countLabel: 'đang giữ',
+      status: 'ok',
+      route: '/master/fitment',
+    },
+    {
+      id: 'parts-b5',
+      stepNo: 5,
+      phase: 'approve',
+      title: 'Xuất cấp Xưởng RO / Đơn B2B Đại lý',
+      subtitle: 'Cấp phát phụ tùng lệnh sửa chữa RO, chuyển kho & giao đơn B2B',
+      role: 'Kho PT',
+      count: (stats.workshopOpenCount || 0) + (stats.ordersDraft || 0) + (stats.ordersConfirmed || 0),
+      countLabel: 'phiếu chờ',
+      status: ((stats.workshopOpenCount || 0) + (stats.ordersDraft || 0)) > 0 ? 'warn' : 'ok',
+      route: '/operations/workshop',
+    },
+    {
+      id: 'parts-b6',
+      stepNo: 6,
+      phase: 'finance',
+      title: 'RMA Hoàn trả, Thu hồi Xác cũ & HĐĐT',
+      subtitle: 'Thu hồi xác cũ Core Return, xử lý RMA hoàn trả & đối soát HĐĐT B2B',
+      role: 'Kế toán',
+      count: stats.ordersShipped || 0,
+      countLabel: 'đơn xuất',
+      status: 'ok',
+      route: '/operations/core-returns',
+    },
+    {
+      id: 'parts-b7',
+      stepNo: 7,
+      phase: 'done',
+      title: 'Báo cáo NXT TT200 & Dead Stock',
+      subtitle: 'Sổ tổng hợp NXT Thông tư 200 S10/S11, tuổi tồn chậm & giá vốn MAC',
+      role: 'Quản lý',
+      count: fmtNum(stats.totalSkus || 0),
+      countLabel: 'SKU OEM',
+      status: 'ok',
+      route: '/reports/nxt-tt200',
+    },
+  ];
+
   return (
     <>
+      <VinaWorkflowMap
+        title="Quy trình Chuỗi cung ứng Phụ tùng OEM (7 Bước Đầu – Cuối)"
+        subtitle="Theo dõi liền mạch từ Đề xuất ROP → PO NCC → GRN/IQC Kệ Bin → Thay thế mã → Xuất Xưởng RO / B2B → RMA & Core Return → Báo cáo NXT TT200."
+        steps={partsPipelineSteps}
+        activeStepId="parts-b1"
+        onSelectStep={(step) => step?.route && navigate(step.route)}
+      />
+
       <div className="kpi-grid">
         <div className="kpi" onClick={() => navigate('/master/parts')}>
           <div className="kpi-top">

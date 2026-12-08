@@ -231,6 +231,7 @@ function AppInner() {
       apiBase=""
       botName="PartsCopilot"
       roleLabel={(session?.roles && session.roles.join(', ')) || 'Thủ kho PT · Mua hàng OEM · Cố vấn DV'}
+      providerLabel="Gemini 3.5 Flash · Hybrid AI"
       welcomeMessage="Xin chào! Tôi là PartsCopilot — tra cứu tồn kho & kệ Bin, truy vết chuỗi mã thay thế OEM, cảnh báo dưới ROP và lập Đề xuất Mua hàng PR (qua Thẻ Xác Nhận)."
       suggestedPrompts={[
         'Kiểm tra tồn kho và vị trí kệ Bin mã PT-BRAKE-PAD',
