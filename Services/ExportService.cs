@@ -3,9 +3,10 @@ using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniParts.Data;
 using MiniParts.Models;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
+using PdfSharpCore;
+using PdfSharpCore.Drawing;
+using PdfSharpCore.Fonts;
+using PdfSharpCore.Pdf;
 
 namespace MiniParts.Services;
 
@@ -22,11 +23,25 @@ public interface IExportService
 
 public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExportService
 {
-    private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
+    private const string FontFamilyName = "MiniPartsSans";
+    private static readonly object FontLock = new();
+    private static bool _fontInitialized;
 
     static ExportService()
     {
-        QuestPDF.Settings.License = LicenseType.Community;
+        EnsureFontResolver();
+    }
+
+    private static void EnsureFontResolver()
+    {
+        if (_fontInitialized) return;
+        lock (FontLock)
+        {
+            if (_fontInitialized) return;
+            if (GlobalFontSettings.FontResolver is null)
+                GlobalFontSettings.FontResolver = new MiniPartsFontResolver();
+            _fontInitialized = true;
+        }
     }
 
     public async Task<byte[]> ExportPartsExcelAsync(string? q = null, string? category = null, bool? lowStockOnly = null, CancellationToken ct = default)
@@ -47,17 +62,18 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
                 ("Tên phụ tùng", 36),
                 ("Nhóm hàng", 24),
                 ("ĐVT", 10),
-                ("Vị trí kệ", 14),
+                ("Kho / Kệ", 18),
                 ("Giá vốn (VND)", 16),
                 ("Giá bán (VND)", 16),
                 ("Tồn kho", 12),
-                ("Tồn tối thiểu", 14),
+                ("Giữ chỗ", 12),
+                ("MinStock", 12),
                 ("Cảnh báo tồn", 18)
             ],
             parts.Select(p => new object?[]
             {
-                p.Sku, p.OemCode ?? "", p.Name, p.Category, p.Unit, p.LocationBin ?? "",
-                p.CostPrice, p.Price, p.StockQty, p.MinStock,
+                p.Sku, p.OemCode ?? "", p.Name, p.Category, p.Unit, $"{p.WarehouseCode} / {p.LocationBin ?? "—"}",
+                p.CostPrice, p.Price, p.StockQty, p.ReservedQty, p.MinStock,
                 p.StockQty <= p.MinStock ? "Dưới định mức" : "Đủ tồn"
             }));
 
@@ -67,7 +83,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
             [
                 ("Số phiếu / Đơn", 20),
                 ("Đại lý / Nguồn", 22),
-                ("Trạng thái", 18),
+                ("Trạng thái", 20),
                 ("Tổng giá trị (VND)", 18),
                 ("Ngày tạo", 19),
                 ("Ngày xác nhận", 19),
@@ -88,7 +104,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
                 ("Thời gian", 19),
                 ("Mã SKU", 18),
                 ("Tên phụ tùng", 34),
-                ("Loại GD", 15),
+                ("Loại GD", 16),
                 ("Số lượng", 12),
                 ("Tồn sau", 12),
                 ("Chứng từ", 18),
@@ -108,102 +124,44 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
     public async Task<byte[]> ExportPartsPdfAsync(string? q = null, string? category = null, bool? lowStockOnly = null, CancellationToken ct = default)
     {
+        EnsureFontResolver();
         var orgId = tenant.OrgId;
         var orgName = await db.Orgs.AsNoTracking().Where(o => o.Id == orgId).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "Trung tâm Phụ tùng";
         var parts = await QueryParts(orgId, q, category, lowStockOnly).ToListAsync(ct);
-        var totalValue = parts.Sum(p => p.Price * p.StockQty);
+        var totalCost = parts.Sum(p => p.CostPrice * p.StockQty);
+        var totalSell = parts.Sum(p => p.Price * p.StockQty);
 
-        return Document.Create(container =>
+        var headers = new[] { "STT", "SKU / OEM", "Tên phụ tùng", "Nhóm hàng", "Kho / Kệ", "Giá vốn", "Giá bán", "Tồn", "Min", "Tình trạng" };
+        var colWidths = new[] { 28.0, 92.0, 178.0, 96.0, 82.0, 68.0, 68.0, 44.0, 40.0, 74.0 };
+        var rightAlign = new[] { false, false, false, false, false, true, true, true, true, false };
+
+        var rows = parts.Select((p, i) => new[]
         {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4.Landscape());
-                page.Margin(12, Unit.Millimetre);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor("#0F172A"));
+            (i + 1).ToString(),
+            string.IsNullOrWhiteSpace(p.OemCode) ? p.Sku : $"{p.Sku} ({p.OemCode})",
+            p.Name,
+            p.Category,
+            $"{p.WarehouseCode}/{p.LocationBin ?? "—"}",
+            $"{p.CostPrice:N0}",
+            $"{p.Price:N0}",
+            $"{p.StockQty} {p.Unit}",
+            p.MinStock.ToString("N0"),
+            p.StockQty <= p.MinStock ? "Cần đặt hàng" : "Đủ tồn"
+        }).ToList();
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text("BẢNG GIÁ & TỒN KHO PHỤ TÙNG TỔNG HỢP").FontSize(14).Bold().FontColor("#0F766E");
-                            c.Item().Text($"{orgName} · {parts.Count} mã SKU · Tổng giá trị bán: {totalValue:N0} đ").FontSize(9).FontColor("#475569");
-                        });
-                        row.ConstantItem(170).AlignRight().Text($"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8).FontColor("#64748B");
-                    });
-                    col.Item().PaddingTop(4).LineHorizontal(1.5f).LineColor("#0F766E");
-                });
-
-                page.Content().PaddingTop(8).Table(table =>
-                {
-                    table.ColumnsDefinition(cols =>
-                    {
-                        cols.ConstantColumn(26);
-                        cols.ConstantColumn(92);
-                        cols.RelativeColumn(1.8f);
-                        cols.RelativeColumn(1.1f);
-                        cols.ConstantColumn(44);
-                        cols.ConstantColumn(50);
-                        cols.ConstantColumn(74);
-                        cols.ConstantColumn(46);
-                        cols.ConstantColumn(46);
-                        cols.ConstantColumn(70);
-                    });
-
-                    string[] headers = ["STT", "SKU / OEM", "Tên phụ tùng", "Nhóm hàng", "ĐVT", "Kệ", "Giá bán (đ)", "Tồn kho", "Min", "Tình trạng"];
-                    table.Header(h =>
-                    {
-                        foreach (var title in headers)
-                        {
-                            h.Cell().Background("#0F766E").PaddingVertical(5).PaddingHorizontal(4)
-                                .Text(title).FontColor("#FFFFFF").Bold().FontSize(8);
-                        }
-                    });
-
-                    for (var i = 0; i < parts.Count; i++)
-                    {
-                        var p = parts[i];
-                        var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                        void CellText(string text, bool right = false, bool bold = false)
-                        {
-                            var cell = table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingVertical(4).PaddingHorizontal(4);
-                            if (right) cell = cell.AlignRight();
-                            if (bold) cell.Text(text).Bold();
-                            else cell.Text(text);
-                        }
-
-                        CellText((i + 1).ToString());
-                        CellText($"{p.Sku}\n{p.OemCode ?? "—"}", false, true);
-                        CellText(p.Name);
-                        CellText(p.Category);
-                        CellText(p.Unit);
-                        CellText(p.LocationBin ?? "—");
-                        CellText($"{p.Price:N0}", true);
-                        CellText(p.StockQty.ToString("N0"), true, true);
-                        CellText(p.MinStock.ToString("N0"), true);
-                        CellText(p.StockQty <= p.MinStock ? "Cần đặt hàng" : "Đủ tồn");
-                    }
-
-                    if (parts.Count == 0)
-                    {
-                        table.Cell().ColumnSpan(10).Padding(12).AlignCenter().Text("Không có phụ tùng nào.").FontColor("#64748B");
-                    }
-                });
-
-                page.Footer().AlignCenter().Text(t =>
-                {
-                    t.Span("MiniParts · Trang ").FontSize(8).FontColor("#64748B");
-                    t.CurrentPageNumber().FontSize(8).FontColor("#64748B");
-                    t.Span(" / ").FontSize(8).FontColor("#64748B");
-                    t.TotalPages().FontSize(8).FontColor("#64748B");
-                });
-            });
-        }).GeneratePdf();
+        return RenderTablePdf(
+            "BẢNG GIÁ & TỒN KHO PHỤ TÙNG TỔNG HỢP",
+            $"{orgName} · {parts.Count} mã SKU · Giá trị vốn: {totalCost:N0} đ · Giá trị bán: {totalSell:N0} đ",
+            headers,
+            colWidths,
+            rightAlign,
+            rows,
+            landscape: true);
     }
 
     public async Task<byte[]?> ExportOrderSlipPdfAsync(string idOrOrderNo, CancellationToken ct = default)
     {
+        EnsureFontResolver();
         var orgId = tenant.OrgId;
         var key = idOrOrderNo.Trim();
         PartsOrder? order = null;
@@ -219,120 +177,81 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         var orgName = await db.Orgs.AsNoTracking().Where(o => o.Id == orgId).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "Trung tâm Phụ tùng";
         var isTransfer = order.OrderNo.StartsWith("TRF", StringComparison.OrdinalIgnoreCase);
 
-        return Document.Create(container =>
+        using var doc = new PdfDocument();
+        var page = doc.AddPage();
+        page.Size = PageSize.A4;
+        page.Orientation = PageOrientation.Portrait;
+
+        var fTitle = new XFont(FontFamilyName, 13, XFontStyle.Bold);
+        var fSub = new XFont(FontFamilyName, 9, XFontStyle.Regular);
+        var fBold = new XFont(FontFamilyName, 9, XFontStyle.Bold);
+        var fCell = new XFont(FontFamilyName, 8.5, XFontStyle.Regular);
+        var fSmall = new XFont(FontFamilyName, 8, XFontStyle.Regular);
+
+        var tealBrush = new XSolidBrush(XColor.FromArgb(15, 118, 110));
+        var darkBrush = new XSolidBrush(XColor.FromArgb(15, 23, 42));
+        var mutedBrush = new XSolidBrush(XColor.FromArgb(100, 116, 139));
+        var altBrush = new XSolidBrush(XColor.FromArgb(248, 250, 252));
+        var borderPen = new XPen(XColor.FromArgb(203, 213, 225), 0.7);
+
+        double margin = 34;
+        double usableW = page.Width.Point - margin * 2;
+        using var g = XGraphics.FromPdfPage(page);
+
+        // Header banner
+        g.DrawRectangle(tealBrush, margin, margin, usableW, 52);
+        g.DrawString(isTransfer ? "PHIẾU LUÂN CHUYỂN PHỤ TÙNG" : "PHIẾU ĐẶT & XUẤT PHỤ TÙNG B2B", fTitle, XBrushes.White, new XRect(margin + 12, margin + 8, 340, 20), XStringFormats.TopLeft);
+        g.DrawString(orgName, fSub, new XSolidBrush(XColor.FromArgb(204, 251, 241)), new XRect(margin + 12, margin + 28, 340, 16), XStringFormats.TopLeft);
+        g.DrawString($"Số phiếu: {order.OrderNo}", fBold, XBrushes.White, new XRect(margin + usableW - 180, margin + 10, 168, 18), XStringFormats.TopRight);
+        g.DrawString($"Ngày tạo: {order.CreatedAt:dd/MM/yyyy HH:mm}", fSmall, new XSolidBrush(XColor.FromArgb(204, 251, 241)), new XRect(margin + usableW - 180, margin + 28, 168, 16), XStringFormats.TopRight);
+
+        double y = margin + 64;
+        g.DrawRectangle(borderPen, altBrush, margin, y, usableW, 66);
+        g.DrawString($"Mã chứng từ: {order.OrderNo}", fBold, darkBrush, margin + 10, y + 16);
+        g.DrawString($"Đại lý / Tuyến nhận: {order.DealerCode}", fBold, darkBrush, margin + usableW / 2, y + 16);
+        g.DrawString($"Trạng thái: {OrderStatusLabel(order.Status)}", fCell, darkBrush, margin + 10, y + 36);
+        g.DrawString($"Tổng giá trị: {order.Total:N0} đ", fBold, tealBrush, margin + usableW / 2, y + 36);
+        g.DrawString($"Xác nhận: {order.ConfirmedAt?.ToString("dd/MM/yyyy HH:mm") ?? "Chưa xác nhận"}", fSmall, mutedBrush, margin + 10, y + 54);
+        g.DrawString($"Xuất giao: {order.ShippedAt?.ToString("dd/MM/yyyy HH:mm") ?? "Chưa xuất giao"}", fSmall, mutedBrush, margin + usableW / 2, y + 54);
+
+        y += 84;
+        g.DrawString($"Chi tiết danh mục phụ tùng ({lines.Count} dòng)", fBold, tealBrush, margin, y);
+        y += 10;
+
+        var cols = new[] { "STT", "Mã SKU", "Tên phụ tùng", "SL", "Đơn giá (đ)", "Thành tiền (đ)" };
+        var widths = new[] { 32.0, 96.0, 200.0, 42.0, 76.0, usableW - 446.0 };
+        var right = new[] { false, false, false, true, true, true };
+
+        DrawRow(g, margin, y, 22, cols, widths, right, tealBrush, XBrushes.White, fBold, borderPen);
+        y += 22;
+
+        for (var i = 0; i < lines.Count; i++)
         {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4);
-                page.Margin(14, Unit.Millimetre);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9.5f).FontColor("#0F172A"));
+            var l = lines[i];
+            var bg = i % 2 == 1 ? altBrush : XBrushes.White;
+            var vals = new[] { (i + 1).ToString(), l.Sku, l.Name, l.Qty.ToString("N0"), $"{l.UnitPrice:N0}", $"{l.LineTotal:N0}" };
+            DrawRow(g, margin, y, 20, vals, widths, right, bg, darkBrush, fCell, borderPen);
+            y += 20;
+            if (y > page.Height.Point - 120) break;
+        }
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Background("#0F766E").Padding(10).Row(r =>
-                    {
-                        r.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text(isTransfer ? "PHIẾU LUÂN CHUYỂN PHỤ TÙNG" : "PHIẾU ĐẶT & XUẤT PHỤ TÙNG B2B").FontSize(13).Bold().FontColor("#FFFFFF");
-                            c.Item().Text(orgName).FontSize(9).FontColor("#CCFBF1");
-                        });
-                        r.ConstantItem(150).AlignRight().Column(c =>
-                        {
-                            c.Item().Text($"Số phiếu: {order.OrderNo}").FontSize(10).Bold().FontColor("#FFFFFF");
-                            c.Item().Text($"Ngày tạo: {order.CreatedAt:dd/MM/yyyy HH:mm}").FontSize(8.5f).FontColor("#CCFBF1");
-                        });
-                    });
-                });
+        y += 18;
+        g.DrawString($"TỔNG CỘNG: {order.Total:N0} đ", new XFont(FontFamilyName, 11, XFontStyle.Bold), tealBrush, new XRect(margin, y, usableW, 20), XStringFormats.TopRight);
 
-                page.Content().PaddingTop(12).Column(col =>
-                {
-                    col.Spacing(10);
+        y += 38;
+        var sigW = usableW / 3;
+        g.DrawString("NGƯỜI LẬP PHIẾU", fBold, darkBrush, new XRect(margin, y, sigW, 16), XStringFormats.TopCenter);
+        g.DrawString("THỦ KHO XUẤT", fBold, darkBrush, new XRect(margin + sigW, y, sigW, 16), XStringFormats.TopCenter);
+        g.DrawString("ĐẠI DIỆN BÊN NHẬN", fBold, darkBrush, new XRect(margin + sigW * 2, y, sigW, 16), XStringFormats.TopCenter);
+        g.DrawString("(Ký và ghi rõ họ tên)", fSmall, mutedBrush, new XRect(margin, y + 14, sigW, 14), XStringFormats.TopCenter);
+        g.DrawString("(Ký và ghi rõ họ tên)", fSmall, mutedBrush, new XRect(margin + sigW, y + 14, sigW, 14), XStringFormats.TopCenter);
+        g.DrawString("(Ký và ghi rõ họ tên)", fSmall, mutedBrush, new XRect(margin + sigW * 2, y + 14, sigW, 14), XStringFormats.TopCenter);
 
-                    col.Item().Border(0.75f).BorderColor("#CBD5E1").Padding(10).Table(t =>
-                    {
-                        t.ColumnsDefinition(c => { c.RelativeColumn(); c.RelativeColumn(); });
-                        void Pair(string k1, string v1, string k2, string v2)
-                        {
-                            t.Cell().PaddingBottom(5).Column(c =>
-                            {
-                                c.Item().Text(k1).FontSize(8).FontColor("#64748B");
-                                c.Item().Text(v1).Bold();
-                            });
-                            t.Cell().PaddingBottom(5).Column(c =>
-                            {
-                                c.Item().Text(k2).FontSize(8).FontColor("#64748B");
-                                c.Item().Text(v2).Bold();
-                            });
-                        }
+        g.DrawString($"In lúc {DateTime.Now:dd/MM/yyyy HH:mm} · MiniParts", fSmall, mutedBrush, new XRect(margin, page.Height.Point - 28, usableW, 14), XStringFormats.TopCenter);
 
-                        Pair("Mã chứng từ", order.OrderNo, "Đại lý / Tuyến nhận", order.DealerCode);
-                        Pair("Trạng thái", OrderStatusLabel(order.Status), "Tổng giá trị", $"{order.Total:N0} đ");
-                        Pair("Ngày xác nhận", order.ConfirmedAt?.ToString("dd/MM/yyyy HH:mm") ?? "Chưa xác nhận",
-                             "Ngày xuất giao", order.ShippedAt?.ToString("dd/MM/yyyy HH:mm") ?? "Chưa xuất giao");
-                    });
-
-                    col.Item().Text($"Chi tiết danh mục phụ tùng ({lines.Count} dòng)").FontSize(10).Bold().FontColor("#0F766E");
-
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(c =>
-                        {
-                            c.ConstantColumn(28);
-                            c.ConstantColumn(96);
-                            c.RelativeColumn(2f);
-                            c.ConstantColumn(45);
-                            c.ConstantColumn(80);
-                            c.ConstantColumn(90);
-                        });
-
-                        string[] hdrs = ["STT", "Mã SKU", "Tên phụ tùng", "SL", "Đơn giá (đ)", "Thành tiền (đ)"];
-                        table.Header(h =>
-                        {
-                            foreach (var hdr in hdrs)
-                                h.Cell().Background("#0F766E").PaddingVertical(5).PaddingHorizontal(4).Text(hdr).FontColor("#FFFFFF").Bold().FontSize(8.5f);
-                        });
-
-                        for (var i = 0; i < lines.Count; i++)
-                        {
-                            var l = lines[i];
-                            var bg = i % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text((i + 1).ToString());
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(l.Sku).Bold();
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).Text(l.Name);
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).AlignRight().Text(l.Qty.ToString("N0"));
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).AlignRight().Text($"{l.UnitPrice:N0}");
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").Padding(4).AlignRight().Text($"{l.LineTotal:N0}").Bold();
-                        }
-
-                        if (lines.Count == 0)
-                            table.Cell().ColumnSpan(6).Padding(10).AlignCenter().Text("Không có dòng phụ tùng.").FontColor("#64748B");
-                    });
-
-                    col.Item().AlignRight().Text($"TỔNG CỘNG: {order.Total:N0} đ").FontSize(11).Bold().FontColor("#0F766E");
-
-                    col.Item().PaddingTop(18).Row(r =>
-                    {
-                        r.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().Text("NGƯỜI LẬP PHIẾU").Bold();
-                            c.Item().Text("(Ký và ghi rõ họ tên)").FontSize(8).FontColor("#64748B");
-                        });
-                        r.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().Text("THỦ KHO XUẤT").Bold();
-                            c.Item().Text("(Ký và ghi rõ họ tên)").FontSize(8).FontColor("#64748B");
-                        });
-                        r.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().Text("ĐẠI DIỆN BÊN NHẬN").Bold();
-                            c.Item().Text("(Ký và ghi rõ họ tên)").FontSize(8).FontColor("#64748B");
-                        });
-                    });
-                });
-
-                page.Footer().AlignCenter().Text($"In lúc {DateTime.Now:dd/MM/yyyy HH:mm} · MiniParts").FontSize(8).FontColor("#64748B");
-            });
-        }).GeneratePdf();
+        using var ms = new MemoryStream();
+        doc.Save(ms, false);
+        return ms.ToArray();
     }
 
     public byte[] ExportTableExcel(ExportTableRequest req)
@@ -355,59 +274,113 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
     public byte[] ExportTablePdf(ExportTableRequest req)
     {
+        EnsureFontResolver();
         var title = string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO PHỤ TÙNG" : req.Title.Trim();
-        var cols = req.Columns is { Count: > 0 } ? req.Columns : ["Nội dung"];
-        var rows = req.Rows ?? [];
+        var cols = req.Columns is { Count: > 0 } ? req.Columns.ToArray() : ["Nội dung"];
+        var rows = (req.Rows ?? []).Select(r => Enumerable.Range(0, cols.Length).Select(i => i < r.Count ? JsonCellToString(r[i]) : "").ToArray()).ToList();
+        var landscape = cols.Length > 5;
+        double usableW = (landscape ? 842.0 : 595.0) - 68.0;
+        var w = usableW / cols.Length;
+        var widths = Enumerable.Repeat(w, cols.Length).ToArray();
+        var right = Enumerable.Repeat(false, cols.Length).ToArray();
 
-        return Document.Create(container =>
+        return RenderTablePdf(
+            title,
+            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm} · {rows.Count} dòng",
+            cols,
+            widths,
+            right,
+            rows,
+            landscape);
+    }
+
+    private static byte[] RenderTablePdf(string title, string subtitle, string[] headers, double[] colWidths, bool[] rightAlign, List<string[]> rows, bool landscape)
+    {
+        using var doc = new PdfDocument();
+        var fTitle = new XFont(FontFamilyName, 13, XFontStyle.Bold);
+        var fSub = new XFont(FontFamilyName, 8.5, XFontStyle.Regular);
+        var fHead = new XFont(FontFamilyName, 8, XFontStyle.Bold);
+        var fCell = new XFont(FontFamilyName, 8, XFontStyle.Regular);
+        var fFoot = new XFont(FontFamilyName, 8, XFontStyle.Regular);
+
+        var tealBrush = new XSolidBrush(XColor.FromArgb(15, 118, 110));
+        var darkBrush = new XSolidBrush(XColor.FromArgb(15, 23, 42));
+        var mutedBrush = new XSolidBrush(XColor.FromArgb(100, 116, 139));
+        var altBrush = new XSolidBrush(XColor.FromArgb(248, 250, 252));
+        var borderPen = new XPen(XColor.FromArgb(226, 232, 240), 0.5);
+        var linePen = new XPen(XColor.FromArgb(15, 118, 110), 1.5);
+
+        const double margin = 34;
+        const double rowH = 19;
+        const double headH = 22;
+
+        int pageIdx = 0;
+        int rowIdx = 0;
+        do
         {
-            container.Page(page =>
+            pageIdx++;
+            var page = doc.AddPage();
+            page.Size = PageSize.A4;
+            page.Orientation = landscape ? PageOrientation.Landscape : PageOrientation.Portrait;
+            double usableW = page.Width.Point - margin * 2;
+            double maxY = page.Height.Point - 40;
+
+            using var g = XGraphics.FromPdfPage(page);
+            g.DrawString(title, fTitle, tealBrush, margin, margin + 12);
+            g.DrawString(subtitle, fSub, mutedBrush, margin, margin + 27);
+            g.DrawLine(linePen, margin, margin + 35, margin + usableW, margin + 35);
+
+            double y = margin + 44;
+            DrawRow(g, margin, y, headH, headers, colWidths, rightAlign, tealBrush, XBrushes.White, fHead, borderPen);
+            y += headH;
+
+            if (rows.Count == 0)
             {
-                page.Size(cols.Count > 5 ? PageSizes.A4.Landscape() : PageSizes.A4);
-                page.Margin(12, Unit.Millimetre);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(8.5f).FontColor("#0F172A"));
-
-                page.Header().Column(col =>
+                g.DrawString("Không có dữ liệu phù hợp.", fCell, mutedBrush, new XRect(margin, y + 8, usableW, 20), XStringFormats.TopCenter);
+            }
+            else
+            {
+                while (rowIdx < rows.Count && y + rowH <= maxY)
                 {
-                    col.Item().Text(title).FontSize(13).Bold().FontColor("#0F766E");
-                    col.Item().Text($"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm} · {rows.Count} dòng").FontSize(8).FontColor("#64748B");
-                    col.Item().PaddingTop(4).LineHorizontal(1.5f).LineColor("#0F766E");
-                });
+                    var bg = rowIdx % 2 == 1 ? altBrush : XBrushes.White;
+                    DrawRow(g, margin, y, rowH, rows[rowIdx], colWidths, rightAlign, bg, darkBrush, fCell, borderPen);
+                    y += rowH;
+                    rowIdx++;
+                }
+            }
 
-                page.Content().PaddingTop(8).Table(table =>
-                {
-                    table.ColumnsDefinition(cd =>
-                    {
-                        for (var i = 0; i < cols.Count; i++) cd.RelativeColumn();
-                    });
+            g.DrawString($"MiniParts · Trang {pageIdx}", fFoot, mutedBrush, new XRect(margin, page.Height.Point - 24, usableW, 14), XStringFormats.TopCenter);
+        } while (rowIdx < rows.Count);
 
-                    table.Header(h =>
-                    {
-                        foreach (var c in cols)
-                            h.Cell().Background("#0F766E").PaddingVertical(5).PaddingHorizontal(4).Text(c).FontColor("#FFFFFF").Bold().FontSize(8);
-                    });
+        using var ms = new MemoryStream();
+        doc.Save(ms, false);
+        return ms.ToArray();
+    }
 
-                    for (var rIdx = 0; rIdx < rows.Count; rIdx++)
-                    {
-                        var row = rows[rIdx];
-                        var bg = rIdx % 2 == 1 ? "#F8FAFC" : "#FFFFFF";
-                        for (var cIdx = 0; cIdx < cols.Count; cIdx++)
-                        {
-                            var val = cIdx < row.Count ? JsonCellToString(row[cIdx]) : "";
-                            table.Cell().Background(bg).BorderBottom(0.5f).BorderColor("#E2E8F0").PaddingVertical(4).PaddingHorizontal(4).Text(val);
-                        }
-                    }
-                });
+    private static void DrawRow(XGraphics g, double x0, double y, double h, string[] cells, double[] widths, bool[] rightAlign, XBrush bg, XBrush fg, XFont font, XPen border)
+    {
+        double x = x0;
+        for (int i = 0; i < widths.Length; i++)
+        {
+            double w = widths[i];
+            g.DrawRectangle(border, bg, x, y, w, h);
+            var txt = i < cells.Length ? cells[i] ?? "" : "";
+            var fitted = FitText(g, txt, font, w - 8);
+            var fmt = (i < rightAlign.Length && rightAlign[i]) ? XStringFormats.CenterRight : XStringFormats.CenterLeft;
+            g.DrawString(fitted, font, fg, new XRect(x + 4, y, w - 8, h), fmt);
+            x += w;
+        }
+    }
 
-                page.Footer().AlignCenter().Text(t =>
-                {
-                    t.Span("Trang ").FontSize(8).FontColor("#64748B");
-                    t.CurrentPageNumber().FontSize(8).FontColor("#64748B");
-                    t.Span(" / ").FontSize(8).FontColor("#64748B");
-                    t.TotalPages().FontSize(8).FontColor("#64748B");
-                });
-            });
-        }).GeneratePdf();
+    private static string FitText(XGraphics g, string text, XFont font, double maxWidth)
+    {
+        if (string.IsNullOrEmpty(text) || maxWidth <= 8) return "";
+        text = text.Replace("\r", " ").Replace("\n", " ");
+        if (g.MeasureString(text, font).Width <= maxWidth) return text;
+        var len = text.Length;
+        while (len > 1 && g.MeasureString(text[..len] + "…", font).Width > maxWidth)
+            len--;
+        return len <= 1 ? text[..1] : text[..len] + "…";
     }
 
     private IQueryable<Part> QueryParts(Guid orgId, string? q, string? category, bool? lowStockOnly)
@@ -503,5 +476,64 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         var cleaned = new string(name.Where(ch => !invalid.Contains(ch)).ToArray()).Trim();
         if (string.IsNullOrEmpty(cleaned)) cleaned = "DuLieu";
         return cleaned.Length > 31 ? cleaned[..31] : cleaned;
+    }
+
+    private sealed class MiniPartsFontResolver : IFontResolver
+    {
+        private readonly byte[] _regular;
+        private readonly byte[] _bold;
+        private readonly byte[] _italic;
+
+        public string DefaultFontName => FontFamilyName;
+
+        public MiniPartsFontResolver()
+        {
+            _regular = LoadFirstFont(
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                @"C:\Windows\Fonts\arial.ttf",
+                @"C:\Windows\Fonts\segoeui.ttf",
+                @"C:\Windows\Fonts\tahoma.ttf");
+
+            _bold = LoadFirstFontOrNull(
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+                @"C:\Windows\Fonts\arialbd.ttf",
+                @"C:\Windows\Fonts\segoeuib.ttf",
+                @"C:\Windows\Fonts\tahomabd.ttf") ?? _regular;
+
+            _italic = LoadFirstFontOrNull(
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
+                @"C:\Windows\Fonts\ariali.ttf",
+                @"C:\Windows\Fonts\segoeuii.ttf") ?? _regular;
+        }
+
+        private static byte[] LoadFirstFont(params string[] paths) =>
+            LoadFirstFontOrNull(paths)
+            ?? throw new FileNotFoundException($"Không tìm thấy font TrueType Unicode tiếng Việt trong: {string.Join(", ", paths)}");
+
+        private static byte[]? LoadFirstFontOrNull(params string[] paths)
+        {
+            foreach (var p in paths)
+            {
+                if (File.Exists(p)) return File.ReadAllBytes(p);
+            }
+            return null;
+        }
+
+        public byte[] GetFont(string faceName) => faceName switch
+        {
+            "mp-bold" => _bold,
+            "mp-italic" => _italic,
+            _ => _regular
+        };
+
+        public FontResolverInfo ResolveTypeface(string familyName, bool isBold, bool isItalic)
+        {
+            if (isBold) return new FontResolverInfo("mp-bold");
+            if (isItalic) return new FontResolverInfo("mp-italic");
+            return new FontResolverInfo("mp-regular");
+        }
     }
 }
