@@ -10,6 +10,9 @@ using MiniParts.Endpoints;
 using MiniParts.Models;
 using MiniParts.Services;
 using Serilog;
+using VinaCore.Core;
+using VinaCore.Core.Consent;
+using VinaCore.Core.Copilot;
 
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
@@ -62,6 +65,28 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
     o.KnownProxies.Clear();
 });
 builder.Services.AddFleetObs();
+builder.Services.AddVinaCorePlatform(opts =>
+{
+    opts.ConnectionString = conn;
+    opts.SystemCode = "MiniParts";
+    opts.Persona = new VinaCopilotPersona(
+        BotName: "PartsCopilot",
+        SystemCode: "MiniParts",
+        RoleTitle: "Thủ kho phụ tùng · Mua hàng OEM · Cố vấn DV · Admin",
+        WelcomeMessage: "Xin chào! Tôi là PartsCopilot — hỗ trợ tra cứu tồn kho & kệ Bin, truy vết chuỗi mã thay thế OEM, cảnh báo dưới ROP và lập Đề xuất Mua hàng (PR) qua Thẻ Xác Nhận.",
+        SuggestedPrompts:
+        [
+            "Kiểm tra tồn kho và vị trí kệ Bin mã PT-BRAKE-PAD",
+            "Truy vết chuỗi mã thay thế OEM cho 58101-OLD",
+            "Danh sách cảnh báo phụ tùng dưới định mức ROP cần đặt hàng",
+            "Lập đề xuất mua hàng PR cho các mã dưới ROP nhà cung cấp NCC-BOSCH"
+        ],
+        SystemInstruction: "Luôn kiểm tra tồn khả dụng (Stock - Reserved), mã thay thế OEM mới nhất và xác nhận trước khi lập đề xuất mua hàng PR.");
+});
+builder.Services.AddSingleton<IVinaCopilotTool, CheckPartStockAndBinTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, TracePartSupersessionTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListRopReplenishmentAlertsTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, CreatePurchaseRequisitionDraftTool>();
 
 var app = builder.Build();
 app.UseForwardedHeaders();
@@ -640,6 +665,8 @@ app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService 
 }).RequireAuthorization();
 
 app.MapWave2Endpoints();
+app.MapVinaConsentEndpoints();
+app.MapVinaCopilotEndpoints();
 
 app.MapFallbackToFile("index.html");
 

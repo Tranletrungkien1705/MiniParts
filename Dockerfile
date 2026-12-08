@@ -5,9 +5,10 @@ ENV DOTNET_PROCESSOR_COUNT=1 \
     DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER=1 \
     DOTNET_NOLOGO=1
 COPY *.csproj ./
-RUN dotnet restore
+COPY Platform/VinaCore.Core/*.csproj ./Platform/VinaCore.Core/
+RUN dotnet restore MiniParts.csproj
 COPY . .
-RUN dotnet publish -c Release -o /app/publish -p:UseAppHost=false -p:UseSharedCompilation=false -p:BuildInParallel=false -m:1 /nr:false
+RUN dotnet publish MiniParts.csproj -c Release -o /app/publish -p:LangVersion=12.0 -p:UseAppHost=false -p:UseSharedCompilation=false -p:BuildInParallel=false -m:1 /nr:false
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 RUN apt-get update && apt-get install -y --no-install-recommends libfontconfig1 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*

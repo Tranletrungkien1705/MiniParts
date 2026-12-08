@@ -1,9 +1,17 @@
 import React, { useState } from 'react';
+import {
+  VinaConsentCheckbox,
+  validateVinaConsentState,
+  submitVinaConsent,
+} from '../vinacore-ui/components/VinaConsentCheckbox.jsx';
 
 export function LoginModal({ open, notice, onClose, onLoggedIn }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPwd, setShowPwd] = useState(false);
+  const [consentTier1, setConsentTier1] = useState(true);
+  const [consentTier2, setConsentTier2] = useState(true);
+  const [showConsentErr, setShowConsentErr] = useState(false);
   const [error, setError] = useState(notice || '');
   const [loading, setLoading] = useState(false);
 
@@ -11,11 +19,18 @@ export function LoginModal({ open, notice, onClose, onLoggedIn }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const consentCheck = validateVinaConsentState(consentTier1);
+    if (!consentCheck.valid) {
+      setShowConsentErr(true);
+      setError(consentCheck.message);
+      return;
+    }
     if (!email.trim() || !password) {
       setError('Vui lòng nhập đầy đủ email và mật khẩu.');
       return;
     }
     setError('');
+    setShowConsentErr(false);
     setLoading(true);
     try {
       const res = await fetch('/api/auth/login', {
@@ -29,6 +44,14 @@ export function LoginModal({ open, notice, onClose, onLoggedIn }) {
         setError(data?.error || 'Sai email hoặc mật khẩu.');
         return;
       }
+      try {
+        await submitVinaConsent('', {
+          email: email.trim(),
+          fullName: email.trim().split('@')[0],
+          consentProfileAndLogin: consentTier1,
+          consentPreferencesAndAiHistory: consentTier2,
+        });
+      } catch {}
       await onLoggedIn(email.trim());
     } catch {
       setError('Không thể kết nối máy chủ. Vui lòng thử lại.');
@@ -89,10 +112,23 @@ export function LoginModal({ open, notice, onClose, onLoggedIn }) {
               </button>
             </div>
           </div>
+          <div style={{ marginTop: 12 }}>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={consentTier1}
+              consentPreferencesAndAiHistory={consentTier2}
+              onChangeTier1={(v) => {
+                setConsentTier1(v);
+                if (v) setShowConsentErr(false);
+              }}
+              onChangeTier2={setConsentTier2}
+              showError={showConsentErr}
+              disabled={loading}
+            />
+          </div>
           {(error || notice) && <div className="login-err">{error || notice}</div>}
           <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <span className="muted">Hỗ trợ SSO doanh nghiệp</span>
-            <button type="submit" className="btn" disabled={loading} style={{ minWidth: 130 }}>
+            <button type="submit" className="btn" disabled={loading || !consentTier1} style={{ minWidth: 130 }}>
               {loading ? 'Đang xác thực...' : 'Đăng nhập'}
             </button>
           </div>

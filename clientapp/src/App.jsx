@@ -4,6 +4,12 @@ import { setUnauthorizedHandler } from './api';
 import { Layout } from './components/Layout';
 import { LoginModal } from './components/LoginModal';
 import { PartDrawer } from './components/PartDrawer';
+import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
+import {
+  VinaConsentCheckbox,
+  validateVinaConsentState,
+  submitVinaConsent,
+} from './vinacore-ui/components/VinaConsentCheckbox.jsx';
 import { DashboardPage } from './pages/DashboardPage';
 import { PartsMasterPage } from './pages/PartsMasterPage';
 import { CategoriesMasterPage, DealersMasterPage, SuppliersMasterPage, WarehousesBinsPage } from './pages/MasterDataPages';
@@ -23,6 +29,11 @@ function AppInner() {
   const [subbarActions, setSubbarActions] = useState(null);
   const [drawerSku, setDrawerSku] = useState(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [privTier1, setPrivTier1] = useState(false);
+  const [privTier2, setPrivTier2] = useState(true);
+  const [privErr, setPrivErr] = useState('');
+  const [privSaving, setPrivSaving] = useState(false);
 
   const flash = useCallback((ok, text) => {
     setFlashMsg({ ok, text });
@@ -80,11 +91,16 @@ function AppInner() {
   };
 
   return (
+    <>
     <Layout
       session={session}
       onOpenLogin={() => {
         setLoginNotice('');
         setLoginOpen(true);
+      }}
+      onOpenPrivacy={() => {
+        setPrivErr('');
+        setPrivacyOpen(true);
       }}
       onLogout={handleLogout}
       flashMsg={flashMsg}
@@ -154,6 +170,77 @@ function AppInner() {
         onLoggedIn={handleLoggedIn}
       />
     </Layout>
+
+    {privacyOpen && (
+      <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && setPrivacyOpen(false)}>
+        <div className="modal sm" role="dialog" aria-modal="true">
+          <div className="modal-head">
+            <h2>Đồng thuận Dữ liệu Cá nhân (NĐ 13/2023)</h2>
+            <button type="button" className="btn xs gray" onClick={() => setPrivacyOpen(false)}>Đóng</button>
+          </div>
+          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={privTier1}
+              consentPreferencesAndAiHistory={privTier2}
+              onChangeTier1={(v) => { setPrivTier1(v); if (v) setPrivErr(''); }}
+              onChangeTier2={setPrivTier2}
+              showError={Boolean(privErr)}
+              disabled={privSaving}
+            />
+            {privErr && <div className="login-err">{privErr}</div>}
+          </div>
+          <div className="modal-foot">
+            <button type="button" className="btn gray sm" onClick={() => setPrivacyOpen(false)}>Hủy</button>
+            <button
+              type="button"
+              className="btn sm"
+              disabled={!privTier1 || privSaving}
+              onClick={async () => {
+                const chk = validateVinaConsentState(privTier1);
+                if (!chk.valid) {
+                  setPrivErr(chk.message);
+                  return;
+                }
+                setPrivSaving(true);
+                try {
+                  await submitVinaConsent('', {
+                    userId: session?.email || 'guest-miniparts',
+                    email: session?.email || undefined,
+                    fullName: session?.name || 'Người dùng MiniParts',
+                    role: (session?.roles || [])[0] || 'User',
+                    consentProfileAndLogin: privTier1,
+                    consentPreferencesAndAiHistory: privTier2,
+                  });
+                  setPrivacyOpen(false);
+                  flash(true, 'Đã lưu xác nhận đồng thuận dữ liệu cá nhân theo NĐ 13/2023.');
+                } catch (err) {
+                  setPrivErr(err.message);
+                } finally {
+                  setPrivSaving(false);
+                }
+              }}
+            >
+              {privSaving ? 'Đang lưu...' : 'Lưu đồng thuận'}
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    <VinaCopilotDrawer
+      apiBase=""
+      botName="PartsCopilot"
+      roleLabel={(session?.roles && session.roles.join(', ')) || 'Thủ kho PT · Mua hàng OEM · Cố vấn DV'}
+      welcomeMessage="Xin chào! Tôi là PartsCopilot — tra cứu tồn kho & kệ Bin, truy vết chuỗi mã thay thế OEM, cảnh báo dưới ROP và lập Đề xuất Mua hàng PR (qua Thẻ Xác Nhận)."
+      suggestedPrompts={[
+        'Kiểm tra tồn kho và vị trí kệ Bin mã PT-BRAKE-PAD',
+        'Truy vết chuỗi mã thay thế OEM cho 58101-OLD',
+        'Danh sách cảnh báo phụ tùng dưới định mức ROP cần đặt hàng',
+        'Lập đề xuất mua hàng PR cho các mã dưới ROP nhà cung cấp NCC-BOSCH',
+      ]}
+      onActionConfirmed={() => setRefreshTick((t) => t + 1)}
+    />
+    </>
   );
 }
 

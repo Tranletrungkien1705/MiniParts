@@ -64,6 +64,7 @@ const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 export function Layout({
   session,
   onOpenLogin,
+  onOpenPrivacy,
   onLogout,
   flashMsg,
   clearFlash,
@@ -74,6 +75,7 @@ export function Layout({
   const location = useLocation();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [navFilter, setNavFilter] = useState('');
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
@@ -85,6 +87,10 @@ export function Layout({
     NAV_GROUPS.find((g) => g.items.some((it) => it.path === location.pathname))?.key || 'overview';
 
   useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -93,6 +99,7 @@ export function Layout({
       } else if (e.key === 'Escape') {
         setCmdOpen(false);
         setSessionModalOpen(false);
+        setMobileNavOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -116,13 +123,23 @@ export function Layout({
   return (
     <div className="vc-shell">
       <header className="vc-topbar">
-        <NavLink to="/" className="vc-brand">
-          <div className="vc-brand-mark">MP</div>
-          <div>
-            <div className="vc-brand-name">MiniParts</div>
-            <div className="vc-brand-sub">Chuỗi cung ứng Phụ tùng OEM</div>
-          </div>
-        </NavLink>
+        <div className="vc-topbar-brand-wrap">
+          <button
+            type="button"
+            className="vc-hamburger-btn mp-hamburger"
+            aria-label="Mở menu điều hướng"
+            onClick={() => setMobileNavOpen(true)}
+          >
+            ☰
+          </button>
+          <NavLink to="/" className="vc-brand">
+            <div className="vc-brand-mark">MP</div>
+            <div>
+              <div className="vc-brand-name">MiniParts</div>
+              <div className="vc-brand-sub">Chuỗi cung ứng Phụ tùng OEM</div>
+            </div>
+          </NavLink>
+        </div>
 
         <nav className="vc-top-tabs">
           {NAV_GROUPS.map((g) => (
@@ -154,6 +171,16 @@ export function Layout({
           >
             In / Tải PDF
           </button>
+          {onOpenPrivacy && (
+            <button
+              type="button"
+              className="vc-top-btn"
+              onClick={onOpenPrivacy}
+              title="Đồng thuận dữ liệu cá nhân NĐ 13/2023/NĐ-CP"
+            >
+              NĐ 13/2023
+            </button>
+          )}
           <button
             type="button"
             className="vc-top-btn"
@@ -180,11 +207,26 @@ export function Layout({
       </header>
 
       <div className="vc-body">
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        {mobileNavOpen && (
+          <div
+            className="mobile-nav-backdrop"
+            aria-hidden="true"
+            onClick={() => setMobileNavOpen(false)}
+          />
+        )}
+        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="vc-sidebar-head">
             <span className="vc-sidebar-title">Điều hướng Hệ thống</span>
             <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed((c) => !c)} title="Thu gọn / Mở rộng">
               ⇄
+            </button>
+            <button
+              type="button"
+              className="vc-sidebar-close"
+              aria-label="Đóng menu"
+              onClick={() => setMobileNavOpen(false)}
+            >
+              ✕
             </button>
           </div>
           <div className="vc-sidebar-search">
@@ -208,6 +250,7 @@ export function Layout({
                       to={it.path}
                       end={it.path === '/'}
                       className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
+                      onClick={() => setMobileNavOpen(false)}
                     >
                       <span>{it.label}</span>
                     </NavLink>
