@@ -38,8 +38,14 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         lock (FontLock)
         {
             if (_fontInitialized) return;
-            if (GlobalFontSettings.FontResolver is null)
+            try
+            {
                 GlobalFontSettings.FontResolver = new MiniPartsFontResolver();
+            }
+            catch (InvalidOperationException)
+            {
+                // Font resolver already initialized by host/VinaCore.Core
+            }
             _fontInitialized = true;
         }
     }
@@ -151,7 +157,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
         return RenderTablePdf(
             "BẢNG GIÁ & TỒN KHO PHỤ TÙNG TỔNG HỢP",
-            $"{orgName} · {parts.Count} mã SKU · Giá trị vốn: {totalCost:N0} đ · Giá trị bán: {totalSell:N0} đ",
+            $"{orgName} · {parts.Count} mã SKU · Giá trị vốn: {totalCost:N0} VNĐ · Giá trị bán: {totalSell:N0} VNĐ",
             headers,
             colWidths,
             rightAlign,
@@ -277,7 +283,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         EnsureFontResolver();
         var title = string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO PHỤ TÙNG" : req.Title.Trim();
         var cols = req.Columns is { Count: > 0 } ? req.Columns.ToArray() : ["Nội dung"];
-        var rows = (req.Rows ?? []).Select(r => Enumerable.Range(0, cols.Length).Select(i => i < r.Count ? JsonCellToString(r[i]) : "").ToArray()).ToList();
+        var rows = (req.Rows ?? []).Select(r => Enumerable.Range(0, cols.Length).Select(i => i < r.Count ? JsonCellToString(r[i]).Replace(" đ", " VNĐ") : "").ToArray()).ToList();
         var landscape = cols.Length > 5;
         double usableW = (landscape ? 842.0 : 595.0) - 68.0;
         var w = usableW / cols.Length;
@@ -286,7 +292,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
         return RenderTablePdf(
             title,
-            $"Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm} · {rows.Count} dòng",
+            $"MiniParts · Xuất lúc: {DateTime.Now:dd/MM/yyyy HH:mm} · {rows.Count} dòng dữ liệu",
             cols,
             widths,
             right,

@@ -43,7 +43,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Phieu nhap kho GRN IQC',
+              'Phiếu nhập kho GRN IQC',
               ['Số GRN', 'Số PO', 'NCC', 'Kho', 'Giá trị đạt', 'Số HĐ VAT', 'Lệch 3-Way %', 'Đối khớp', 'Trạng thái'],
               items.map((g) => [g.grnNo, g.poNo, g.supplierCode, g.warehouseCode, g.acceptedAmount, g.invoiceNo || '', g.variancePct, g.matchStatus, g.status])
             )
@@ -57,7 +57,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'PHIEU NHAP KHO GRN, IQC & 3-WAY MATCH',
+              'PHIẾU NHẬP KHO GRN · IQC & ĐỐI KHỚP 3 CHIỀU',
               ['Số GRN', 'Số PO', 'NCC', 'Kho', 'Giá trị đạt', 'Đối khớp', 'Trạng thái'],
               items.map((g) => [g.grnNo, g.poNo, g.supplierCode, g.warehouseCode, fmtMoney(g.acceptedAmount), g.matchStatus, g.status])
             )

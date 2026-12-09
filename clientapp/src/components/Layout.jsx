@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { downloadExport } from '../api';
 import { Modal } from './UiComponents';
 
 export const NAV_GROUPS = [
@@ -59,13 +58,13 @@ const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
 
 export function Layout({
   session,
-  onOpenLogin,
-  onOpenPrivacy,
+  onStartSsoLogin,
   onLogout,
   flashMsg,
   clearFlash,
   flash,
   subbarActions,
+  pageExport,
   children,
 }) {
   const location = useLocation();
@@ -76,11 +75,10 @@ export function Layout({
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState(localStorage.getItem('miniparts_apikey') || 'demo-parts');
 
   const currentItem = ALL_ITEMS.find((it) => it.path === location.pathname) || ALL_ITEMS[0];
-  const activeGroupKey =
-    NAV_GROUPS.find((g) => g.items.some((it) => it.path === location.pathname))?.key || 'overview';
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -102,19 +100,26 @@ export function Layout({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  async function handleGlobalExport(kind) {
+  async function handleScreenExport(kind) {
+    if (exportBusy) return;
+    const handler = kind === 'xlsx' ? pageExport?.onExportExcel : pageExport?.onExportPdf;
+    if (!handler) {
+      flash(false, `Màn hình "${currentItem.label}" đang tải dữ liệu để xuất ${kind.toUpperCase()}. Vui lòng thử lại sau giây lát.`);
+      return;
+    }
+    setExportBusy(kind);
     try {
-      if (kind === 'xlsx') {
-        await downloadExport('/api/v1/export/parts.xlsx', 'phu-tung-ton-kho.xlsx');
-        flash(true, 'Đã tải xuống phu-tung-ton-kho.xlsx.');
-      } else {
-        await downloadExport('/api/v1/export/parts.pdf', 'bang-gia-ton-kho-phu-tung.pdf');
-        flash(true, 'Đã tải xuống bang-gia-ton-kho-phu-tung.pdf.');
-      }
+      await handler();
+      flash(true, `Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'} cho màn hình: ${pageExport?.title || currentItem.label}.`);
     } catch (e) {
-      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+      if (e?.message !== 'AUTH_REQUIRED') flash(false, e?.message || 'Xuất tệp thất bại.');
+    } finally {
+      setExportBusy('');
     }
   }
+
+  const ssoPortalUrl = session?.ssoPortalUrl || 'https://minisso.onrender.com/portal';
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
 
   return (
     <div className="vc-shell">
@@ -137,45 +142,38 @@ export function Layout({
           </NavLink>
         </div>
 
-        <nav className="vc-top-tabs">
-          {NAV_GROUPS.map((g) => (
-            <button
-              key={g.key}
-              type="button"
-              className={`vc-top-tab ${activeGroupKey === g.key ? 'active' : ''}`}
-              onClick={() => navigate(g.items[0].path)}
-            >
-              {g.label}
-            </button>
-          ))}
-        </nav>
+        <div className="vc-top-context" style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', overflow: 'hidden' }}>
+          <span className="vc-top-crumb-group" style={{ fontSize: 12, color: 'rgba(255,255,255,0.72)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {currentItem.group}
+          </span>
+          <span style={{ color: 'rgba(255,255,255,0.4)' }}>/</span>
+          <strong style={{ fontSize: 13, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {currentItem.label}
+          </strong>
+        </div>
 
         <div className="vc-top-right">
-          <button
-            type="button"
-            className="vc-top-btn export"
-            onClick={() => handleGlobalExport('xlsx')}
-            title="Xuất Excel danh mục & tồn kho"
-          >
-            Xuất Excel (.xlsx)
-          </button>
-          <button
-            type="button"
-            className="vc-top-btn export"
-            onClick={() => handleGlobalExport('pdf')}
-            title="In / Tải PDF bảng giá & tồn kho"
-          >
-            In / Tải PDF
-          </button>
-          {onOpenPrivacy && (
-            <button
-              type="button"
-              className="vc-top-btn"
-              onClick={onOpenPrivacy}
-              title="Đồng thuận dữ liệu cá nhân NĐ 13/2023/NĐ-CP"
-            >
-              NĐ 13/2023
-            </button>
+          {session?.authenticated && (
+            <>
+              <button
+                type="button"
+                className="vc-top-btn export"
+                disabled={!!exportBusy || !pageExport?.onExportExcel}
+                onClick={() => handleScreenExport('xlsx')}
+                title={`Xuất Excel (.xlsx) · ${pageExport?.title || currentItem.label}`}
+              >
+                {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+              </button>
+              <button
+                type="button"
+                className="vc-top-btn export"
+                disabled={!!exportBusy || !pageExport?.onExportPdf}
+                onClick={() => handleScreenExport('pdf')}
+                title={`In / Tải PDF · ${pageExport?.title || currentItem.label}`}
+              >
+                {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -190,9 +188,11 @@ export function Layout({
           <button
             type="button"
             className="vc-top-btn"
-            onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onOpenLogin())}
+            onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
           >
-            {session?.authenticated ? session.name || session.email || 'Tài khoản' : 'Đăng nhập'}
+            {session?.authenticated
+              ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
+              : 'Đăng nhập MiniSSO'}
           </button>
           {session?.authenticated && (
             <button type="button" className="vc-top-btn" onClick={onLogout}>
@@ -256,7 +256,9 @@ export function Layout({
             })}
           </div>
           <div className="vc-sidebar-foot">
-            <span>KHO-PT01</span>
+            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
+              ← Cổng 39 App
+            </a>
             <a href="/swagger" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
               API Docs
             </a>
@@ -321,7 +323,7 @@ export function Layout({
 
       {sessionModalOpen && (
         <Modal
-          title="Thông tin phiên làm việc"
+          title="Tài khoản & Tổ chức (MiniSSO Tập trung)"
           small
           onClose={() => setSessionModalOpen(false)}
           footer={
@@ -334,11 +336,17 @@ export function Layout({
                   onLogout();
                 }}
               >
-                Đăng xuất
+                Đăng xuất SSO
               </button>
-              <button type="button" className="btn gray sm" onClick={() => setSessionModalOpen(false)}>
-                Đóng
-              </button>
+              <a
+                href={`${ssoAuthority}/privacy-consent`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn ghost sm"
+                style={{ textDecoration: 'none' }}
+              >
+                Quản trị tài khoản &amp; NĐ 13
+              </a>
               <button
                 type="button"
                 className="btn sm"
@@ -348,12 +356,16 @@ export function Layout({
                   flash(true, 'Đã cập nhật API Key kho.');
                 }}
               >
-                Lưu
+                Lưu cấu hình kho
               </button>
             </>
           }
         >
           <div className="dl">
+            <div className="dl-item">
+              <span className="k">Tổ chức (Tenant)</span>
+              <span className="v"><b>{session?.tenant || 'VinaCore'}</b></span>
+            </div>
             <div className="dl-item">
               <span className="k">Người dùng</span>
               <span className="v">{session?.name || '—'}</span>
@@ -368,7 +380,7 @@ export function Layout({
             </div>
           </div>
           <div>
-            <label>Mã Kho (API Key)</label>
+            <label>Mã Kho mặc định (API Key)</label>
             <input value={apiKeyInput} onChange={(e) => setApiKeyInput(e.target.value)} />
           </div>
         </Modal>

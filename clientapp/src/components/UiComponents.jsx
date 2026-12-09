@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { STATUS_MAP } from '../api';
 
 export function StatusBadge({ status }) {
@@ -63,8 +63,16 @@ export function PaginationBar({ page, totalPages, total, pageSize, onPageChange,
 }
 
 export function Modal({ title, onClose, children, footer, small = false }) {
+  const downOnBackdrop = useRef(false);
   return (
-    <div className="modal-bg" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="modal-bg"
+      onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose();
+        downOnBackdrop.current = false;
+      }}
+    >
       <div className={`modal ${small ? 'sm' : ''}`} role="dialog" aria-modal="true">
         <div className="modal-head">
           <h2>{title}</h2>
@@ -80,8 +88,16 @@ export function Modal({ title, onClose, children, footer, small = false }) {
 }
 
 export function Drawer({ title, onClose, children, footer }) {
+  const downOnBackdrop = useRef(false);
   return (
-    <div className="drawer-bg" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div
+      className="drawer-bg"
+      onMouseDown={(e) => { downOnBackdrop.current = e.target === e.currentTarget; }}
+      onClick={(e) => {
+        if (downOnBackdrop.current && e.target === e.currentTarget) onClose();
+        downOnBackdrop.current = false;
+      }}
+    >
       <aside className="drawer">
         <div className="drawer-head">
           <h2>{title}</h2>

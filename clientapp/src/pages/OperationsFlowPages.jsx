@@ -51,7 +51,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Phieu linh phu tung Xuong RO',
+              'Phiếu lĩnh phụ tùng Xưởng RO',
               ['Số phiếu', 'Số RO', 'Biển số', 'Dòng xe', 'CVDV', 'KTV', 'Ưu tiên', 'Trạng thái', 'Giá vốn', 'Giá bán'],
               items.map((w) => [w.reqNo, w.roNo, w.licensePlate || '', w.vehicleModel || '', w.advisorName, w.technicianName, w.priority, w.status, w.totalCost, w.totalSell])
             )
@@ -65,7 +65,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'PHIEU LINH PHU TUNG XUONG DICH VU (RO)',
+              'PHIẾU LĨNH PHỤ TÙNG XƯỞNG DỊCH VỤ (RO)',
               ['Số phiếu', 'RO', 'Biển số', 'KTV', 'Ưu tiên', 'Trạng thái', 'Giá trị bán'],
               items.map((w) => [w.reqNo, w.roNo, w.licensePlate || '—', w.technicianName, w.priority, w.status, fmtMoney(w.totalSell)])
             )
@@ -508,7 +508,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Dieu chuyen lien kho',
+              'Điều chuyển liên kho',
               ['Số phiếu', 'Từ kho', 'Đến kho', 'Nhà xe', 'Mã vận đơn', 'SL gửi', 'SL nhận', 'Giá trị', 'Trạng thái'],
               items.map((t) => [t.transferNo, t.fromWarehouseCode, t.toWarehouseCode, t.carrierName || '', t.trackingNo || '', t.sentQty, t.receivedQty, t.totalValue, t.status])
             )
@@ -522,7 +522,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'LENH DIEU CHUYEN KHO NOI BO',
+              'LỆNH ĐIỀU CHUYỂN KHO NỘI BỘ',
               ['Số phiếu', 'Từ kho', 'Đến kho', 'Vận chuyển', 'Gửi/Nhận', 'Giá trị', 'Trạng thái'],
               items.map((t) => [t.transferNo, t.fromWarehouseCode, t.toWarehouseCode, t.carrierName || '—', `${t.sentQty}/${t.receivedQty}`, fmtMoney(t.totalValue), t.status])
             )
