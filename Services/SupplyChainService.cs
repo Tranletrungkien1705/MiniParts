@@ -12,12 +12,14 @@ public record UpsertSupplierDto(string Code, string Name, string? TaxCode = null
 public record UpsertDealerDto(string DealerCode, string Name, string? TaxCode = null, string DealerTier = "Tier1_3S", string? ContactName = null, string? Phone = null, string? Email = null, string? Address = null, decimal CreditLimit = 500_000_000m, decimal CurrentDebt = 0, int MaxOverdueDays = 30, string CreditStatus = "Normal");
 
 public record PoLineDto(string Sku, int OrderedQty, decimal? UnitCost = null);
-public record CreatePoDto(string SupplierCode, string WarehouseCode, List<PoLineDto> Lines, string? Note = null, DateTime? ExpectedDate = null, bool IsAutoReorder = false);
+public record CreatePoDto(string SupplierCode, string WarehouseCode, List<PoLineDto> Lines, string? Note = null, DateTime? ExpectedDate = null, bool IsAutoReorder = false, string? OrderType = "Stock");
 public record ReceivePoLineDto(string Sku, int ReceiveQty);
 public record ReceivePoDto(List<ReceivePoLineDto> Lines, string? Note = null);
 
 public record WorkshopLineDto(string Sku, int Qty);
-public record CreateWorkshopReqDto(string RoNo, string AdvisorName, string TechnicianName, List<WorkshopLineDto> Lines, string? Vin = null, string? LicensePlate = null, string? VehicleModel = null, string Priority = "Normal", string WarehouseCode = "KHO-PT01", string? Note = null);
+public record CreateWorkshopReqDto(string RoNo, string AdvisorName, string TechnicianName, List<WorkshopLineDto> Lines, string? Vin = null, string? LicensePlate = null, string? VehicleModel = null, string Priority = "Normal", string WarehouseCode = "KHO-PT01", string? Note = null, string PayerType = "Customer", string? WarrantyClaimNo = null);
+public record IssueWorkshopPartialLineDto(string Sku, int IssueQty);
+public record IssueWorkshopPartialDto(List<IssueWorkshopPartialLineDto> Lines, string? Note = null);
 public record ReturnWorkshopLineDto(string Sku, int ReturnQty, bool? CoreReturned = null);
 public record ReturnWorkshopReqDto(List<ReturnWorkshopLineDto> Lines, string? Note = null);
 
@@ -93,9 +95,15 @@ public interface ISupplyChainService
     Task<object> ReportStockoutBackorderAsync();
 }
 
-public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) : ISupplyChainService
+public sealed class SupplyChainService(
+    AppDbContext db,
+    ITenantContext tenant,
+    IActorContext? actor = null,
+    IInventoryLedgerService? ledger = null) : ISupplyChainService
 {
     private Guid Org => tenant.OrgId;
+    private readonly IActorContext _actor = actor ?? new ActorContext();
+    private readonly IInventoryLedgerService _ledger = ledger ?? new InventoryLedgerService(db, tenant, actor ?? new ActorContext());
 
     private void RecordMove(Part p, string type, int delta, string refNo, string warehouseCode, string note, string by = "Hệ thống")
     {
@@ -505,48 +513,65 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         if (dto.Lines is null || dto.Lines.Count == 0)
             throw new InvalidOperationException("Đơn mua hàng NCC phải có ít nhất 1 dòng phụ tùng.");
         var supCode = dto.SupplierCode.Trim().ToUpperInvariant();
-        var sup = await db.Suppliers.AsNoTracking().FirstOrDefaultAsync(s => s.OrgId == Org && s.Code == supCode);
-        var skus = dto.Lines.Select(l => l.Sku.Trim().ToUpperInvariant()).Distinct().ToList();
+        var sup = await db.Suppliers.AsNoTracking().FirstOrDefaultAsync(s => s.OrgId == Org && s.Code == supCode)
+            ?? throw new InvalidOperationException($"Nhà cung cấp {supCode} không tồn tại trong hệ thống.");
+        if (string.Equals(sup.Status, "Suspended", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Nhà cung cấp {supCode} ({sup.Name}) đang bị tạm ngưng (Suspended) — không thể lập PO.");
+
+        var resolvedLines = new List<(string OrigSku, string LatestSku, int Qty, decimal? UnitCost)>();
+        foreach (var l in dto.Lines)
+        {
+            var orig = l.Sku.Trim().ToUpperInvariant();
+            var latest = await _ledger.ResolveLatestSkuAsync(orig);
+            resolvedLines.Add((orig, latest, Math.Max(1, l.OrderedQty), l.UnitCost));
+        }
+
+        var skus = resolvedLines.Select(l => l.LatestSku).Distinct().ToList();
         var parts = await db.Parts.Where(p => p.OrgId == Org && skus.Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
         var missing = skus.Except(parts.Keys).ToList();
         if (missing.Count > 0) throw new InvalidOperationException("Không tìm thấy SKU: " + string.Join(", ", missing));
 
-        var poNo = "PO-NCC-" + DateTime.Now.ToString("yyMMddHHmmss") + Random.Shared.Next(10, 99);
+        var orderType = string.IsNullOrWhiteSpace(dto.OrderType) ? "Stock" : dto.OrderType.Trim();
+        if (orderType is not ("Stock" or "VOR" or "Warranty" or "Campaign")) orderType = "Stock";
+
+        var poNo = await _ledger.NextSequenceAsync("PO");
+        await using var tx = await db.Database.BeginTransactionAsync();
         var po = new PurchaseOrder
         {
             OrgId = Org, PoNo = poNo, SupplierCode = supCode,
-            SupplierName = sup?.Name ?? supCode,
+            SupplierName = sup.Name,
             WarehouseCode = string.IsNullOrWhiteSpace(dto.WarehouseCode) ? "KHO-PT01" : dto.WarehouseCode.Trim().ToUpperInvariant(),
+            OrderType = orderType,
             Status = PurchaseOrderStatus.Draft,
             IsAutoReorder = dto.IsAutoReorder,
             Note = dto.Note?.Trim(),
-            ExpectedDate = dto.ExpectedDate ?? DateTime.Now.AddDays(sup?.LeadTimeDays ?? 5),
-            CreatedBy = "Quản lý Mua hàng"
+            ExpectedDate = dto.ExpectedDate ?? DateTime.Now.AddDays(sup.LeadTimeDays),
+            CreatedBy = _actor.ActorId
         };
         db.PurchaseOrders.Add(po);
         await db.SaveChangesAsync();
 
         decimal sub = 0, vat = 0;
         var poLines = new List<PurchaseOrderLine>();
-        foreach (var l in dto.Lines)
+        foreach (var l in resolvedLines)
         {
-            var p = parts[l.Sku.Trim().ToUpperInvariant()];
-            var qty = Math.Max(1, l.OrderedQty);
+            var p = parts[l.LatestSku];
             var unitCost = l.UnitCost ?? p.CostPrice;
             if (unitCost < 0) throw new InvalidOperationException($"Đơn giá nhập {p.Sku} không hợp lệ.");
-            var lt = unitCost * qty;
+            var lt = unitCost * l.Qty;
             sub += lt;
             vat += Math.Round(lt * p.VatRate / 100m, 0);
             poLines.Add(new PurchaseOrderLine
             {
                 OrgId = Org, PurchaseOrderId = po.Id, Sku = p.Sku, PartName = p.Name, Unit = p.Unit,
-                OrderedQty = qty, ReceivedQty = 0, UnitCost = unitCost, VatRate = p.VatRate, LineTotal = lt
+                OrderedQty = l.Qty, ReceivedQty = 0, UnitCost = unitCost, VatRate = p.VatRate, LineTotal = lt
             });
         }
         po.Subtotal = sub; po.VatTotal = vat; po.GrandTotal = sub + vat;
         db.PurchaseOrderLines.AddRange(poLines);
         await db.SaveChangesAsync();
-        return new { po.PoNo, po.SupplierCode, po.SupplierName, status = po.Status.ToString(), po.GrandTotal, lines = poLines.Count };
+        await tx.CommitAsync();
+        return new { po.PoNo, po.SupplierCode, po.SupplierName, po.OrderType, status = po.Status.ToString(), po.GrandTotal, lines = poLines.Count };
     }
 
     public async Task<object> AutoGeneratePurchaseOrderFromReorderAsync(string? supplierCode = null)
@@ -598,13 +623,20 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
             case "approve":
                 if (po.Status != PurchaseOrderStatus.Draft)
                     throw new InvalidOperationException($"Chỉ có thể duyệt PO ở trạng thái Draft (hiện tại: {po.Status}).");
+                if (_actor.IsHttpRequest)
+                {
+                    _actor.EnsureRole("Duyệt đơn mua hàng NCC (PO)", "Admin", "PurchasingManager", "ChiefAccountant");
+                    await _ledger.EnsureWarehouseScopeAsync(po.WarehouseCode, requireApprove: true);
+                    _actor.EnsureMakerNotChecker(po.CreatedBy, $"Đơn mua hàng {po.PoNo}");
+                }
                 po.Status = PurchaseOrderStatus.Approved;
+                po.ApprovedBy = _actor.ActorId;
                 po.ApprovedAt = DateTime.Now;
                 break;
             case "order":
-                if (po.Status is not (PurchaseOrderStatus.Draft or PurchaseOrderStatus.Approved))
-                    throw new InvalidOperationException($"Chỉ có thể phát hành đặt hàng từ Draft/Approved (hiện tại: {po.Status}).");
-                if (po.Status == PurchaseOrderStatus.Draft) po.ApprovedAt = DateTime.Now;
+                // P0.3: Bắt buộc Approved -> Ordered (chặn đi tắt Draft -> Ordered)
+                if (po.Status != PurchaseOrderStatus.Approved)
+                    throw new InvalidOperationException($"PO {po.PoNo} bắt buộc phải được duyệt (Approved) trước khi phát hành đặt hàng (hiện tại: {po.Status}).");
                 po.Status = PurchaseOrderStatus.Ordered;
                 po.OrderedAt = DateTime.Now;
                 break;
@@ -617,24 +649,30 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
                 throw new InvalidOperationException($"Thao tác không hợp lệ: {action}");
         }
         await db.SaveChangesAsync();
-        return new { po.PoNo, status = po.Status.ToString(), po.ApprovedAt, po.OrderedAt };
+        return new { po.PoNo, status = po.Status.ToString(), po.ApprovedBy, po.ApprovedAt, po.OrderedAt };
     }
 
     public async Task<object?> ReceivePurchaseOrderAsync(string poNo, ReceivePoDto dto)
     {
         if (dto.Lines is null || dto.Lines.Count == 0)
             throw new InvalidOperationException("Cần ít nhất 1 dòng số lượng thực nhận.");
+        await _ledger.EnsurePeriodOpenAsync(DateTime.Now);
         await using var tx = await db.Database.BeginTransactionAsync();
         var po = await db.PurchaseOrders.FirstOrDefaultAsync(x => x.OrgId == Org && x.PoNo == poNo.Trim());
         if (po is null) return null;
-        if (po.Status is not (PurchaseOrderStatus.Ordered or PurchaseOrderStatus.PartiallyReceived or PurchaseOrderStatus.Approved))
-            throw new InvalidOperationException($"PO {po.PoNo} ở trạng thái {po.Status} — cần Approved/Ordered để nhận hàng.");
+        if (po.Status is not (PurchaseOrderStatus.Ordered or PurchaseOrderStatus.PartiallyReceived))
+            throw new InvalidOperationException($"PO {po.PoNo} ở trạng thái {po.Status} — bắt buộc Ordered/PartiallyReceived mới được nhận hàng.");
+        // P0.3: Chặn nhập trùng khi PO đang có GRN mở
+        var hasOpenGrn = await db.GoodsReceipts.AnyAsync(g => g.OrgId == Org && g.PoNo == po.PoNo && g.Status != "Posted" && g.Status != "Matched3Way");
+        if (hasOpenGrn)
+            throw new InvalidOperationException($"PO {po.PoNo} đang có phiếu GRN chờ xử lý IQC/Putaway — vui lòng nhập qua GRN để tránh nhập kho đôi.");
 
         var poLines = await db.PurchaseOrderLines.Where(l => l.OrgId == Org && l.PurchaseOrderId == po.Id).ToListAsync();
         var lineMap = poLines.ToDictionary(l => l.Sku, StringComparer.OrdinalIgnoreCase);
         var parts = await db.Parts.Where(p => p.OrgId == Org && poLines.Select(l => l.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
 
         int totalReceivedNow = 0;
+        decimal totalReceivedValue = 0m;
         foreach (var reqLine in dto.Lines)
         {
             if (reqLine.ReceiveQty <= 0) continue;
@@ -646,7 +684,7 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
             if (!parts.TryGetValue(line.Sku, out var part))
                 throw new InvalidOperationException($"Không tìm thấy SKU {line.Sku} trong danh mục.");
 
-            // Moving Average Cost (MAC) recalculation
+            // Moving Average Cost (MAC) recalculation before posting stock
             var prevQty = Math.Max(0, part.StockQty);
             var newQty = prevQty + reqLine.ReceiveQty;
             if (newQty > 0)
@@ -655,11 +693,16 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
                 part.CostPrice = Math.Round(weightedCost, 0, MidpointRounding.AwayFromZero);
             }
 
-            part.StockQty = newQty;
+            await _ledger.ApplyStockAsync(
+                part, po.WarehouseCode, part.LocationBin, "DEFAULT", "Good",
+                qtyDelta: reqLine.ReceiveQty, reservedDelta: 0,
+                movementType: "PO_IN", unitCost: line.UnitCost, refNo: po.PoNo,
+                note: $"Nhập kho theo PO {po.PoNo} ({po.SupplierCode}) · Giá nhập {line.UnitCost:N0}đ · BQGQ mới {part.CostPrice:N0}đ");
+
             line.ReceivedQty += reqLine.ReceiveQty;
             totalReceivedNow += reqLine.ReceiveQty;
-            RecordMove(part, "PO_IN", reqLine.ReceiveQty, po.PoNo, po.WarehouseCode,
-                $"Nhập kho theo PO {po.PoNo} ({po.SupplierCode}) · Giá nhập {line.UnitCost:N0}đ · BQGQ mới {part.CostPrice:N0}đ", "Thủ kho PT");
+            totalReceivedValue += reqLine.ReceiveQty * line.UnitCost;
+            await _ledger.AllocateBackordersOnReceiptAsync(part.Sku, po.WarehouseCode, reqLine.ReceiveQty, po.PoNo);
         }
 
         if (totalReceivedNow == 0)
@@ -671,6 +714,8 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         if (!string.IsNullOrWhiteSpace(dto.Note)) po.Note = dto.Note.Trim();
 
         await db.SaveChangesAsync();
+        if (totalReceivedValue > 0)
+            await _ledger.PostJournalAsync("PO_RECEIPT", po.PoNo, "156", "331", totalReceivedValue, $"Nhập kho phụ tùng theo {po.PoNo} ({po.SupplierCode})");
         await tx.CommitAsync();
         return new { po.PoNo, status = po.Status.ToString(), receivedNow = totalReceivedNow, po.ReceivedAt };
     }
@@ -786,7 +831,7 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         foreach (var l in lines)
         {
             var p = parts[l.Sku];
-            p.ReservedQty += l.RequestedQty;
+            await _ledger.ApplyStockAsync(p, wr.WarehouseCode, l.LocationBin ?? p.LocationBin, "DEFAULT", "Good", qtyDelta: 0, reservedDelta: l.RequestedQty, movementType: "WORKSHOP_RESERVE", unitCost: p.CostPrice, refNo: wr.ReqNo, note: $"Giữ chỗ PT cho xưởng {wr.RoNo}");
             l.ReservedQty = l.RequestedQty;
         }
         wr.Status = WorkshopReqStatus.Reserved;
@@ -801,33 +846,33 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         await using var tx = await db.Database.BeginTransactionAsync();
         var wr = await db.WorkshopRequisitions.FirstOrDefaultAsync(x => x.OrgId == Org && x.ReqNo == reqNo.Trim());
         if (wr is null) return null;
-        if (wr.Status is not (WorkshopReqStatus.Reserved or WorkshopReqStatus.Requested))
-            throw new InvalidOperationException($"Phiếu {wr.ReqNo} ở trạng thái {wr.Status} — không thể xuất kho xưởng.");
+        // P1: Bắt buộc giữ chỗ (Reserved) trước khi xuất kho xưởng
+        if (wr.Status != WorkshopReqStatus.Reserved)
+            throw new InvalidOperationException($"Phiếu {wr.ReqNo} bắt buộc phải Giữ chỗ (Reserved) trước khi xuất kho xưởng (hiện tại: {wr.Status}).");
 
         var lines = await db.WorkshopReqLines.Where(l => l.OrgId == Org && l.RequisitionId == wr.Id).ToListAsync();
         var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
 
+        decimal totalCogs = 0m;
         foreach (var l in lines)
         {
             var p = parts[l.Sku];
-            var availIncludingOwnReserve = p.StockQty - Math.Max(0, p.ReservedQty - l.ReservedQty);
-            if (availIncludingOwnReserve < l.RequestedQty)
-                throw new InvalidOperationException($"Không đủ tồn {l.Sku} để xuất xưởng (khả dụng {availIncludingOwnReserve}, cần {l.RequestedQty}).");
-        }
-
-        foreach (var l in lines)
-        {
-            var p = parts[l.Sku];
-            p.ReservedQty = Math.Max(0, p.ReservedQty - l.ReservedQty);
-            p.StockQty -= l.RequestedQty;
-            l.ReservedQty = 0;
-            l.IssuedQty = l.RequestedQty;
-            RecordMove(p, "WORKSHOP_OUT", -l.RequestedQty, wr.RoNo, wr.WarehouseCode,
-                $"Xuất xưởng {wr.RoNo} ({wr.LicensePlate ?? wr.VehicleModel ?? ""}) cho KTV {wr.TechnicianName}", wr.TechnicianName);
+            var toIssue = Math.Max(0, l.RequestedQty - l.IssuedQty);
+            if (toIssue <= 0) continue;
+            await _ledger.ApplyStockAsync(
+                p, wr.WarehouseCode, l.LocationBin ?? p.LocationBin, "DEFAULT", "Good",
+                qtyDelta: -toIssue, reservedDelta: -Math.Min(l.ReservedQty, toIssue),
+                movementType: "WORKSHOP_OUT", unitCost: p.CostPrice, refNo: wr.RoNo,
+                note: $"Xuất xưởng {wr.RoNo} ({wr.PayerType}) cho KTV {wr.TechnicianName}");
+            l.ReservedQty = Math.Max(0, l.ReservedQty - toIssue);
+            l.IssuedQty += toIssue;
+            totalCogs += p.CostPrice * toIssue;
         }
         wr.Status = WorkshopReqStatus.Issued;
         wr.IssuedAt = DateTime.Now;
         await db.SaveChangesAsync();
+        if (totalCogs > 0)
+            await _ledger.PostJournalAsync("RO_ISSUE", wr.ReqNo, "632", "156", totalCogs, $"Xuất phụ tùng Xưởng {wr.RoNo} ({wr.PayerType})");
         await tx.CommitAsync();
         return new { wr.ReqNo, wr.RoNo, status = wr.Status.ToString(), wr.IssuedAt };
     }
@@ -845,6 +890,7 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
 
         int returnedTotal = 0;
+        decimal returnedCost = 0m;
         foreach (var rl in dto.Lines)
         {
             if (!lineMap.TryGetValue(rl.Sku.Trim(), out var line))
@@ -855,17 +901,21 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
             if (rl.ReturnQty > maxRet)
                 throw new InvalidOperationException($"SKU {line.Sku} trả vượt số đã xuất ({rl.ReturnQty} > {maxRet}).");
             var p = parts[line.Sku];
-            p.StockQty += rl.ReturnQty;
+            await _ledger.ApplyStockAsync(
+                p, wr.WarehouseCode, line.LocationBin ?? p.LocationBin, "DEFAULT", "Good",
+                qtyDelta: rl.ReturnQty, reservedDelta: 0,
+                movementType: "WORKSHOP_RETURN", unitCost: p.CostPrice, refNo: wr.ReqNo,
+                note: $"KTV {wr.TechnicianName} trả lại phụ tùng thừa từ {wr.RoNo}");
             line.ReturnedQty += rl.ReturnQty;
             returnedTotal += rl.ReturnQty;
-            RecordMove(p, "WORKSHOP_RETURN", rl.ReturnQty, wr.ReqNo, wr.WarehouseCode,
-                $"KTV {wr.TechnicianName} trả lại phụ tùng thừa từ {wr.RoNo}", wr.TechnicianName);
+            returnedCost += p.CostPrice * rl.ReturnQty;
         }
 
         if (returnedTotal > 0)
         {
             wr.Status = WorkshopReqStatus.ReturnedUnused;
             wr.ReturnedAt = DateTime.Now;
+            await _ledger.PostJournalAsync("RO_RETURN", wr.ReqNo, "156", "632", returnedCost, $"Nhập hoàn phụ tùng thừa từ {wr.RoNo}");
         }
         if (!string.IsNullOrWhiteSpace(dto.Note)) wr.Note = dto.Note.Trim();
         await db.SaveChangesAsync();
@@ -1002,9 +1052,9 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         foreach (var l in lines)
         {
             var p = parts[l.Sku];
-            p.StockQty -= l.SentQty;
-            RecordMove(p, "TRANSFER_OUT", -l.SentQty, tr.TransferNo, tr.FromWarehouseCode,
-                $"Xuất điều chuyển {tr.FromWarehouseCode} → {tr.ToWarehouseCode} (In-Transit)", "Điều vận kho");
+            // P0.2 + P1: Xuất khỏi kho nguồn & treo sang tồn đi đường (InTransit)
+            await _ledger.ApplyStockAsync(p, tr.FromWarehouseCode, p.LocationBin, "DEFAULT", "Good", -l.SentQty, 0, "TRANSFER_OUT", p.CostPrice, tr.TransferNo, $"Xuất điều chuyển {tr.FromWarehouseCode} → {tr.ToWarehouseCode} (In-Transit)");
+            await _ledger.ApplyStockAsync(p, "IN-TRANSIT", tr.TransferNo, "TRANSIT", "InTransit", l.SentQty, 0, "TRANSFER_INTRANSIT", p.CostPrice, tr.TransferNo, $"Hàng đang đi đường {tr.TransferNo}", bypassBinLock: true);
         }
         tr.Status = StockTransferStatus.InTransit;
         tr.DispatchedAt = DateTime.Now;
@@ -1026,6 +1076,7 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
 
         bool hasDiscrepancy = false;
+        var createdClaims = new List<string>();
         foreach (var rl in dto.Lines)
         {
             if (!lineMap.TryGetValue(rl.Sku.Trim(), out var line)) continue;
@@ -1034,25 +1085,47 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
 
             line.ReceivedQty = rl.ReceivedQty;
             line.DamagedQty = rl.DamagedQty;
-            if (rl.ReceivedQty != line.SentQty || rl.DamagedQty > 0) hasDiscrepancy = true;
+            var shortageQty = line.SentQty - rl.ReceivedQty - rl.DamagedQty;
+            if (shortageQty > 0 || rl.DamagedQty > 0) hasDiscrepancy = true;
 
-            if (rl.ReceivedQty > 0 && parts.TryGetValue(line.Sku, out var p))
+            if (parts.TryGetValue(line.Sku, out var p))
             {
-                p.StockQty += rl.ReceivedQty;
-                RecordMove(p, "TRANSFER_IN", rl.ReceivedQty, tr.TransferNo, tr.ToWarehouseCode,
-                    $"Nhận điều chuyển từ {tr.FromWarehouseCode} → {tr.ToWarehouseCode}" + (rl.DamagedQty > 0 ? $" (Hỏng {rl.DamagedQty})" : ""), "Thủ kho nhận");
+                // Giải phóng tồn In-Transit
+                var transitBin = await db.PartBinBalances.FirstOrDefaultAsync(b => b.OrgId == Org && b.PartSku == p.Sku && b.WarehouseCode == "IN-TRANSIT" && b.BinCode == tr.TransferNo && b.StockCondition == "InTransit");
+                if (transitBin is not null) transitBin.QtyOnHand = Math.Max(0, transitBin.QtyOnHand - line.SentQty);
+
+                if (rl.ReceivedQty > 0)
+                {
+                    await _ledger.ApplyStockAsync(p, tr.ToWarehouseCode, "A1-01", "DEFAULT", "Good", rl.ReceivedQty, 0, "TRANSFER_IN", p.CostPrice, tr.TransferNo, $"Nhận điều chuyển {tr.FromWarehouseCode} → {tr.ToWarehouseCode}");
+                }
+                if (rl.DamagedQty > 0)
+                {
+                    await _ledger.ApplyStockAsync(p, tr.ToWarehouseCode, "Q1-01", "DAMAGED", "Quarantine", rl.DamagedQty, 0, "TRANSFER_DAMAGED", p.CostPrice, tr.TransferNo, $"Hàng hỏng chuyển kho vào Bin cách ly Q1-01");
+                    var cNo = await _ledger.NextSequenceAsync("OSD");
+                    db.OsdClaims.Add(new OsdClaim { OrgId = Org, ClaimNo = cNo, SourceType = "TRANSFER", RefDocNo = tr.TransferNo, PartSku = p.Sku, PartName = p.Name, ClaimType = "Damaged", ClaimQty = rl.DamagedQty, ClaimValue = rl.DamagedQty * p.CostPrice, Note = dto.DiscrepancyNote, CreatedBy = _actor.ActorId });
+                    createdClaims.Add(cNo);
+                    await _ledger.PostJournalAsync("TRANSFER_OSD", cNo, "1381", "156", rl.DamagedQty * p.CostPrice, $"Hàng hỏng vận chuyển {tr.TransferNo} ({p.Sku})");
+                }
+                if (shortageQty > 0)
+                {
+                    var cNo = await _ledger.NextSequenceAsync("OSD");
+                    db.OsdClaims.Add(new OsdClaim { OrgId = Org, ClaimNo = cNo, SourceType = "TRANSFER", RefDocNo = tr.TransferNo, PartSku = p.Sku, PartName = p.Name, ClaimType = "Shortage", ClaimQty = shortageQty, ClaimValue = shortageQty * p.CostPrice, Note = dto.DiscrepancyNote ?? "Thiếu hụt khi nhận điều chuyển", CreatedBy = _actor.ActorId });
+                    createdClaims.Add(cNo);
+                    await _ledger.PostJournalAsync("TRANSFER_OSD", cNo, "1381", "156", shortageQty * p.CostPrice, $"Thiếu hụt vận chuyển {tr.TransferNo} ({p.Sku})");
+                }
             }
         }
 
         tr.Status = hasDiscrepancy ? StockTransferStatus.Discrepancy : StockTransferStatus.Received;
         tr.ReceivedAt = DateTime.Now;
+        if (createdClaims.Count > 0) tr.OsdClaimNo = string.Join(", ", createdClaims);
         if (!string.IsNullOrWhiteSpace(dto.DiscrepancyNote)) tr.DiscrepancyNote = dto.DiscrepancyNote.Trim();
         else if (hasDiscrepancy && string.IsNullOrWhiteSpace(tr.DiscrepancyNote))
-            tr.DiscrepancyNote = "Phát hiện chênh lệch / hư hỏng khi kiểm nhận tại kho đích.";
+            tr.DiscrepancyNote = "Phát hiện chênh lệch / hư hỏng khi kiểm nhận tại kho đích (đã lập phiếu OS&D).";
 
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return new { tr.TransferNo, status = tr.Status.ToString(), tr.DiscrepancyNote, tr.ReceivedAt };
+        return new { tr.TransferNo, status = tr.Status.ToString(), tr.DiscrepancyNote, tr.OsdClaimNo, tr.ReceivedAt };
     }
 
     public async Task<object?> CancelTransferAsync(string transferNo)
@@ -1127,16 +1200,17 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
             var skuSet = dto.Skus.Select(s => s.Trim().ToUpperInvariant()).ToHashSet();
             q = q.Where(p => skuSet.Contains(p.Sku));
         }
-        var parts = await q.OrderBy(p => p.Sku).Take(50).ToListAsync();
+        var parts = await q.OrderBy(p => p.Sku).ToListAsync(); // P0.4: Bỏ giới hạn cứng 50 dòng
         if (parts.Count == 0) throw new InvalidOperationException("Không có phụ tùng nào khớp phạm vi kiểm kê.");
 
-        var countNo = "CC-" + DateTime.Now.ToString("yyMMddHHmmss");
+        var countNo = await _ledger.NextSequenceAsync("CC");
+        await using var tx = await db.Database.BeginTransactionAsync();
         var cc = new CycleCountSheet
         {
             OrgId = Org, CountNo = countNo, WarehouseCode = wh, AbcScope = dto.AbcScope,
             BlindCount = dto.BlindCount, Status = CycleCountStatus.Scheduled,
             TotalSystemQty = parts.Sum(p => p.StockQty), TotalCountedQty = parts.Sum(p => p.StockQty),
-            Note = dto.Note?.Trim(), CreatedBy = "Trưởng kho"
+            Note = dto.Note?.Trim(), CreatedBy = _actor.ActorId
         };
         db.CycleCountSheets.Add(cc);
         await db.SaveChangesAsync();
@@ -1148,6 +1222,7 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         }).ToList();
         db.CycleCountLines.AddRange(lines);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return new { cc.CountNo, cc.WarehouseCode, status = cc.Status.ToString(), lines = lines.Count };
     }
 
@@ -1157,9 +1232,21 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
         if (cc is null) return null;
         if (cc.Status != CycleCountStatus.Scheduled)
             throw new InvalidOperationException($"Chỉ bắt đầu kiểm đếm từ trạng thái Scheduled (hiện tại: {cc.Status}).");
+
+        // P0.4: Freeze toàn bộ Bin thuộc phạm vi kiểm kê
+        var binCodes = await db.CycleCountLines.AsNoTracking()
+            .Where(l => l.OrgId == Org && l.CycleCountId == cc.Id && l.LocationBin != null)
+            .Select(l => l.LocationBin!)
+            .Distinct()
+            .ToListAsync();
+        var binsToFreeze = await db.WarehouseBins
+            .Where(b => b.OrgId == Org && (cc.WarehouseCode == "ALL" || b.WarehouseCode == cc.WarehouseCode) && (binCodes.Count == 0 || binCodes.Contains(b.BinCode)))
+            .ToListAsync();
+        foreach (var b in binsToFreeze) b.IsLocked = true;
+
         cc.Status = CycleCountStatus.Counting;
         await db.SaveChangesAsync();
-        return new { cc.CountNo, status = cc.Status.ToString() };
+        return new { cc.CountNo, status = cc.Status.ToString(), frozenBins = binsToFreeze.Count };
     }
 
     public async Task<object?> SubmitCycleCountAsync(string countNo, SubmitCycleCountDto dto)
@@ -1195,11 +1282,27 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
 
     public async Task<object?> ApproveCycleCountAsync(string countNo, ApproveCycleCountDto dto)
     {
+        await _ledger.EnsurePeriodOpenAsync(DateTime.Now);
         await using var tx = await db.Database.BeginTransactionAsync();
         var cc = await db.CycleCountSheets.FirstOrDefaultAsync(x => x.OrgId == Org && x.CountNo == countNo.Trim());
         if (cc is null) return null;
         if (cc.Status != CycleCountStatus.Submitted)
             throw new InvalidOperationException($"Chỉ duyệt chênh lệch khi phiếu ở trạng thái Submitted (hiện tại: {cc.Status}).");
+
+        if (_actor.IsHttpRequest)
+        {
+            _actor.EnsureRole("Duyệt chênh lệch kiểm kê (Cycle Count)", "Admin", "WarehouseManager", "ChiefAccountant");
+            await _ledger.EnsureWarehouseScopeAsync(cc.WarehouseCode, requireApprove: true);
+            _actor.EnsureMakerNotChecker(cc.CreatedBy, $"Phiếu kiểm kê {cc.CountNo}");
+        }
+
+        // Unfreeze bins in scope
+        var lines = await db.CycleCountLines.Where(l => l.OrgId == Org && l.CycleCountId == cc.Id).ToListAsync();
+        var binCodes = lines.Where(l => l.LocationBin != null).Select(l => l.LocationBin!).Distinct().ToList();
+        var frozenBins = await db.WarehouseBins
+            .Where(b => b.OrgId == Org && (cc.WarehouseCode == "ALL" || b.WarehouseCode == cc.WarehouseCode) && (binCodes.Count == 0 || binCodes.Contains(b.BinCode)))
+            .ToListAsync();
+        foreach (var b in frozenBins) b.IsLocked = false;
 
         if (!dto.Approve)
         {
@@ -1210,24 +1313,42 @@ public sealed class SupplyChainService(AppDbContext db, ITenantContext tenant) :
             return new { cc.CountNo, status = cc.Status.ToString() };
         }
 
-        var lines = await db.CycleCountLines.Where(l => l.OrgId == Org && l.CycleCountId == cc.Id).ToListAsync();
         var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
 
-        foreach (var l in lines.Where(x => x.VarianceQty != 0))
+        foreach (var l in lines)
         {
             if (!parts.TryGetValue(l.Sku, out var p)) continue;
-            p.StockQty = Math.Max(0, p.StockQty + l.VarianceQty);
-            RecordMove(p, "CYCLE_ADJUST", l.VarianceQty, cc.CountNo, cc.WarehouseCode,
-                $"Duyệt chênh lệch kiểm kê {cc.CountNo}: {(l.VarianceQty > 0 ? "+" : "")}{l.VarianceQty} ({l.Reason ?? "Kiểm kê chu kỳ"})",
-                dto.ApprovedBy ?? "Kế toán trưởng");
+            // P0.4: Tính chênh lệch theo tồn THỰC TẾ TẠI THỜI ĐIỂM DUYỆT (chống đè giao dịch xen giữa)
+            await _ledger.EnsurePartSeededInBinAsync(p, p.WarehouseCode, p.LocationBin);
+            var liveQty = p.StockQty;
+            var actualDelta = l.CountedQty - liveQty;
+            l.SystemQty = liveQty;
+            l.VarianceQty = actualDelta;
+            l.VarianceValue = actualDelta * p.CostPrice;
+            if (actualDelta == 0) continue;
+
+            await _ledger.ApplyStockAsync(
+                p, cc.WarehouseCode == "ALL" ? p.WarehouseCode : cc.WarehouseCode, l.LocationBin ?? p.LocationBin,
+                "DEFAULT", "Good", qtyDelta: actualDelta, reservedDelta: 0,
+                movementType: "CYCLE_ADJUST", unitCost: p.CostPrice, refNo: cc.CountNo,
+                note: $"Duyệt chênh lệch kiểm kê {cc.CountNo}: {(actualDelta > 0 ? "+" : "")}{actualDelta} ({l.Reason ?? "Kiểm kê chu kỳ"})",
+                bypassBinLock: true);
+
+            if (actualDelta < 0)
+                await _ledger.PostJournalAsync("CYCLE_COUNT", cc.CountNo, "1381", "156", Math.Abs(actualDelta) * p.CostPrice, $"Hao hụt kiểm kê {cc.CountNo} ({p.Sku})");
+            else
+                await _ledger.PostJournalAsync("CYCLE_COUNT", cc.CountNo, "156", "3381", actualDelta * p.CostPrice, $"Thừa kiểm kê {cc.CountNo} ({p.Sku})");
         }
 
+        cc.TotalSystemQty = lines.Sum(l => l.SystemQty);
+        cc.TotalVarianceQty = lines.Sum(l => l.VarianceQty);
+        cc.TotalVarianceValue = lines.Sum(l => l.VarianceValue);
         cc.Status = CycleCountStatus.Approved;
-        cc.ApprovedBy = string.IsNullOrWhiteSpace(dto.ApprovedBy) ? "Giám đốc Kho" : dto.ApprovedBy.Trim();
+        cc.ApprovedBy = _actor.IsHttpRequest ? _actor.ActorId : (string.IsNullOrWhiteSpace(dto.ApprovedBy) ? _actor.ActorId : dto.ApprovedBy.Trim());
         cc.ApprovedAt = DateTime.Now;
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return new { cc.CountNo, status = cc.Status.ToString(), cc.TotalVarianceQty, cc.TotalVarianceValue, cc.ApprovedAt };
+        return new { cc.CountNo, status = cc.Status.ToString(), cc.TotalVarianceQty, cc.TotalVarianceValue, cc.ApprovedBy, cc.ApprovedAt };
     }
 
     // ===== 5. BI REPORTS =====

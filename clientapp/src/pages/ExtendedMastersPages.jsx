@@ -327,7 +327,7 @@ export function PriceListsPage({ setSubbarActions, flash }) {
         >
           In PDF bảng
         </button>
-        <button type="button" className="btn ghost sm" onClick={() => setItemModal({ priceListCode: data.priceLists[0]?.code || 'PL-DEALER-TIER1', partSku: parts[0]?.sku || 'PT-OIL-5W30', minQty: 10, unitPrice: 0, discountPct: 12 })}>
+        <button type="button" className="btn ghost sm" onClick={() => setItemModal({ priceListCode: data.priceLists[0]?.code || 'PL-DEALER-TIER1', partSku: parts[0]?.sku || 'PT-OIL-5W30', minQty: 10, unitPrice: parts[0]?.price || 250000, discountPct: 12 })}>
           + Thêm giá SKU bậc thang
         </button>
         <button type="button" className="btn sm" onClick={() => setPlModal({ code: '', name: '', channel: 'Dealer_B2B', discountDefaultPct: 10, isActive: true })}>
@@ -421,8 +421,9 @@ export function PriceListsPage({ setSubbarActions, flash }) {
             <div style={{ marginBottom: 10 }}><label>Bảng giá</label><select value={itemModal.priceListCode} onChange={(e) => setItemModal({ ...itemModal, priceListCode: e.target.value })}>{data.priceLists.map((pl) => <option key={pl.code} value={pl.code}>{pl.code}</option>)}</select></div>
             <div style={{ marginBottom: 10 }}><label>SKU Phụ tùng</label><select value={itemModal.partSku} onChange={(e) => setItemModal({ ...itemModal, partSku: e.target.value })}>{parts.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name}</option>)}</select></div>
             <div className="form-grid">
+              <div><label>Đơn giá niêm yết (VNĐ) *</label><input type="number" min="1" required value={itemModal.unitPrice} onChange={(e) => setItemModal({ ...itemModal, unitPrice: e.target.value })} /></div>
               <div><label>SL tối thiểu</label><input type="number" min="1" value={itemModal.minQty} onChange={(e) => setItemModal({ ...itemModal, minQty: e.target.value })} /></div>
-              <div><label>Chiết khấu (%)</label><input type="number" value={itemModal.discountPct} onChange={(e) => setItemModal({ ...itemModal, discountPct: e.target.value })} /></div>
+              <div><label>Chiết khấu (%)</label><input type="number" min="0" max="90" value={itemModal.discountPct} onChange={(e) => setItemModal({ ...itemModal, discountPct: e.target.value })} /></div>
             </div>
           </form>
         </Modal>

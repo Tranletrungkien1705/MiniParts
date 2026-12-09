@@ -31,6 +31,13 @@ export async function api(path, opts = {}) {
   if (!res.ok) throw new Error(data?.error || data?.message || `Lỗi HTTP ${res.status}`);
   return data;
 }
+api.get = (path) => api(path, { method: 'GET' });
+api.post = (path, body) => api(path, { method: 'POST', body });
+api.del = (path) => api(path, { method: 'DELETE' });
+
+export function downloadTableExport(kind, title, columns, rows) {
+  return exportCurrentTable(kind, title, columns, rows);
+}
 
 export async function downloadExport(url, fallbackName, opts = {}) {
   const headers = { 'X-Api-Key': localStorage.getItem('miniparts_apikey') || 'demo-parts' };

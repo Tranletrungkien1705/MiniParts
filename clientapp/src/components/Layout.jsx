@@ -52,6 +52,18 @@ export const NAV_GROUPS = [
       { path: '/master/config', label: 'ĐVT, Lý do TT200 & Nhà xe', group: '4. Danh mục Master & Giá B2B' },
     ],
   },
+  {
+    key: 'tier5-pppt',
+    label: '5. Nghiệp vụ PPPT & Kế toán Kho',
+    items: [
+      { path: '/pppt/pricing-requests', label: 'Đổi giá, YC Giá 2 cấp & Job DMS40', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
+      { path: '/pppt/warehouse-shipping', label: 'YC Xuất kho, Phiếu VC & OS&D', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
+      { path: '/pppt/purchase-invoices', label: 'Chứng từ HĐ Mua & Đối khớp 3 bên', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
+      { path: '/pppt/quotations-ar', label: 'Báo giá B2B, Công nợ AR & Credit Note', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
+      { path: '/pppt/accounting-bo', label: 'Khóa kỳ, Bút toán GL & Báo cáo BO/OTIF', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
+      { path: '/pppt/masters-security', label: 'Phân quyền Kho, CKS & Cấu hình HĐĐT', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
+    ],
+  },
 ];
 
 const ALL_ITEMS = NAV_GROUPS.flatMap((g) => g.items);

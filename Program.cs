@@ -31,9 +31,12 @@ builder.Services.AddDbContext<AppDbContext>(o =>
     else o.UseSqlite(conn);
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
+builder.Services.AddScoped<IActorContext, ActorContext>();
+builder.Services.AddScoped<IInventoryLedgerService, InventoryLedgerService>();
 builder.Services.AddScoped<IPartsService, PartsService>();
 builder.Services.AddScoped<ISupplyChainService, SupplyChainService>();
 builder.Services.AddScoped<IWave2SupplyService, Wave2SupplyService>();
+builder.Services.AddScoped<IPpptService, PpptService>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
 
@@ -146,6 +149,9 @@ app.MapVinaSsoAuthEndpoints(o =>
 
 app.Use(async (ctx, next) =>
 {
+    if (ctx.RequestServices.GetService<IActorContext>() is ActorContext ac)
+        ac.PopulateFromPrincipal(ctx.User);
+
     var key = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
     if (string.IsNullOrWhiteSpace(key)) ctx.Request.Cookies.TryGetValue(TenantContext.CookieName, out key);
     if (!string.IsNullOrWhiteSpace(key))
@@ -496,24 +502,28 @@ app.MapGet("/api/v1/reports/aging", async (ISupplyChainService sc, int? minDays,
 app.MapGet("/api/v1/reports/stockout", async (ISupplyChainService sc) =>
     Results.Ok(await sc.ReportStockoutBackorderAsync())).RequireAuthorization();
 
-// ===== Admin / Import (Locked with RequireAuthorization) =====
-app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
+// ===== Admin / Import (Locked with Role + TenantContext + Validation) =====
+app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db, IActorContext actor) =>
 {
+    try { actor.EnsureRole("Tạo tổ chức (Tenant)", "Admin"); }
+    catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: 403); }
     if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
     var org = new Org { Name = dto.Name.Trim(), ApiKey = "prt_" + Guid.NewGuid().ToString("N") };
     db.Orgs.Add(org); await db.SaveChangesAsync();
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 }).RequireAuthorization();
 
-app.MapPost("/api/import/parts", async (List<ImportPartDto> rows, AppDbContext db) =>
+app.MapPost("/api/import/parts", async (List<ImportPartDto> rows, AppDbContext db, ITenantContext tenant, IActorContext actor, IInventoryLedgerService ledger) =>
 {
+    try { actor.EnsureRole("Import danh mục phụ tùng", "Admin", "WarehouseManager"); }
+    catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: 403); }
     if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu import." });
     int added = 0, skipped = 0;
-    var orgId = TenantContext.DefaultOrgId;
+    var orgId = tenant.OrgId;
     var existSkus = db.Parts.Where(p => p.OrgId == orgId).Select(p => p.Sku).ToHashSet();
     foreach (var row in rows)
     {
-        if (string.IsNullOrWhiteSpace(row.Sku)) { skipped++; continue; }
+        if (string.IsNullOrWhiteSpace(row.Sku) || row.Price < 0 || row.StockQty < 0) { skipped++; continue; }
         var sku = row.Sku.Trim().ToUpperInvariant();
         if (existSkus.Contains(sku)) { skipped++; continue; }
         var part = new Part
@@ -522,22 +532,17 @@ app.MapPost("/api/import/parts", async (List<ImportPartDto> rows, AppDbContext d
             Name = row.Name?.Trim() ?? sku,
             Unit = row.Unit?.Trim() ?? "Cái",
             Price = row.Price, CostPrice = Math.Round(row.Price * 0.72m, 0),
-            StockQty = row.StockQty, LastMovedAt = row.StockQty > 0 ? DateTime.Now : null
+            StockQty = 0, LastMovedAt = row.StockQty > 0 ? DateTime.Now : null
         };
         db.Parts.Add(part);
-        if (part.StockQty > 0)
+        await db.SaveChangesAsync();
+        if (row.StockQty > 0)
         {
-            db.StockMovements.Add(new StockMovement
-            {
-                OrgId = orgId, Sku = part.Sku, PartName = part.Name, MovementType = "IN",
-                Qty = part.StockQty, BalanceAfter = part.StockQty, UnitCost = part.CostPrice,
-                RefNo = "IMP-INIT", WarehouseCode = part.WarehouseCode, Note = "Nhập đầu kỳ từ Import", CreatedBy = "Import"
-            });
+            await ledger.ApplyStockAsync(part, part.WarehouseCode, part.LocationBin ?? "A1-01", "IMPORT", "Good", row.StockQty, 0, "IN", part.CostPrice, "IMP-INIT", "Nhập đầu kỳ từ Import");
         }
         existSkus.Add(sku);
         added++;
     }
-    await db.SaveChangesAsync();
     return Results.Ok(new { added, skipped, total = added + skipped });
 }).RequireAuthorization();
 
@@ -556,9 +561,9 @@ app.MapGet("/api/v1/export/parts.pdf", async (IExportService exp, string? q, str
 
 app.MapGet("/api/v1/export/transfers/{id}/slip.pdf", async (string id, IExportService exp, CancellationToken ct) =>
 {
-    var bytes = await exp.ExportOrderSlipPdfAsync(id, ct);
-    return bytes is null ? Results.NotFound(new { id, error = "Không tìm thấy phiếu luân chuyển / đơn phụ tùng." })
-        : Results.File(bytes, "application/pdf", $"phieu-phu-tung-{id}.pdf");
+    var bytes = await exp.ExportTransferSlipPdfAsync(id, ct);
+    return bytes is null ? Results.NotFound(new { id, error = "Không tìm thấy phiếu điều chuyển kho." })
+        : Results.File(bytes, "application/pdf", $"phieu-chuyen-kho-{id}.pdf");
 }).RequireAuthorization();
 
 app.MapGet("/api/v1/export/orders/{id}/slip.pdf", async (string id, IExportService exp, CancellationToken ct) =>
@@ -581,6 +586,7 @@ app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService 
 }).RequireAuthorization();
 
 app.MapWave2Endpoints();
+app.MapPpptEndpoints();
 app.MapVinaConsentEndpoints();
 app.MapVinaCopilotEndpoints();
 

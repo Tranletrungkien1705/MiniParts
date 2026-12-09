@@ -14,6 +14,14 @@ import { ReportAgingPage, ReportStockoutPage, ReportValuationAbcPage } from './p
 import { CoreReturnsPage, GrnReceivingPage } from './pages/GrnCorePages';
 import { BinLotInventoryPage, FitmentSupersessionPage, PriceListsPage, ReferenceConfigPage } from './pages/ExtendedMastersPages';
 import { ReportB2BArPage, ReportNxtTt200Page, ReportVendorWorkshopPage } from './pages/ExtendedBiPages';
+import {
+  PpptPricingWorkflowPage,
+  PpptWarehouseShippingPage,
+  PpptPurchaseInvoicePage,
+  PpptQuotationsArPage,
+  PpptAccountingBoPage,
+  PpptMastersSecurityPage,
+} from './pages/PpptEnterprisePages';
 
 function AppInner() {
   const location = useLocation();
@@ -246,6 +254,12 @@ function AppInner() {
           <Route path="/reports/stockout" element={<ReportStockoutPage {...pageProps} />} />
           <Route path="/reports/b2b-ar" element={<ReportB2BArPage {...pageProps} />} />
           <Route path="/reports/vendor-workshop" element={<ReportVendorWorkshopPage {...pageProps} />} />
+          <Route path="/pppt/pricing-requests" element={<PpptPricingWorkflowPage {...pageProps} />} />
+          <Route path="/pppt/warehouse-shipping" element={<PpptWarehouseShippingPage {...pageProps} />} />
+          <Route path="/pppt/purchase-invoices" element={<PpptPurchaseInvoicePage {...pageProps} />} />
+          <Route path="/pppt/quotations-ar" element={<PpptQuotationsArPage {...pageProps} />} />
+          <Route path="/pppt/accounting-bo" element={<PpptAccountingBoPage {...pageProps} />} />
+          <Route path="/pppt/masters-security" element={<PpptMastersSecurityPage {...pageProps} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 

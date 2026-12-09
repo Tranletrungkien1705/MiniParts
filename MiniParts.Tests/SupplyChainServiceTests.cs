@@ -234,6 +234,7 @@ public class SupplyChainServiceTests
             Assert.Equal("ConvertedToPo", conv.GetProperty("Status").GetString());
             var poNo = conv.GetProperty("poNo").GetString()!;
 
+            await sc.TransitionPurchaseOrderAsync(poNo, "approve");
             await sc.TransitionPurchaseOrderAsync(poNo, "order");
             var grn = J(await w2.CreateGrnFromPoAsync(new CreateGrnFromPoDto(poNo, "HD-TEST-99")));
             var grnNo = grn.GetProperty("GrnNo").GetString()!;

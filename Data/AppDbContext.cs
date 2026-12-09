@@ -44,6 +44,37 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<SalesReturn> SalesReturns => Set<SalesReturn>();
     public DbSet<SalesReturnLine> SalesReturnLines => Set<SalesReturnLine>();
 
+    // P0 & P1 PPPT DMS Parts Enterprise Modules
+    public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
+    public DbSet<UserWarehouseScope> UserWarehouseScopes => Set<UserWarehouseScope>();
+    public DbSet<InventoryTypeMaster> InventoryTypeMasters => Set<InventoryTypeMaster>();
+    public DbSet<InventoryLevelTypeMaster> InventoryLevelTypeMasters => Set<InventoryLevelTypeMaster>();
+    public DbSet<SalesChannelMaster> SalesChannelMasters => Set<SalesChannelMaster>();
+    public DbSet<StockOutOrderTypeMaster> StockOutOrderTypeMasters => Set<StockOutOrderTypeMaster>();
+    public DbSet<OrgDigitalCert> OrgDigitalCerts => Set<OrgDigitalCert>();
+    public DbSet<EInvoiceSysConfig> EInvoiceSysConfigs => Set<EInvoiceSysConfig>();
+    public DbSet<PriceChangeRequest> PriceChangeRequests => Set<PriceChangeRequest>();
+    public DbSet<PriceChangeRequestLine> PriceChangeRequestLines => Set<PriceChangeRequestLine>();
+    public DbSet<PriceQuoteRequest> PriceQuoteRequests => Set<PriceQuoteRequest>();
+    public DbSet<PriceQuoteRequestLine> PriceQuoteRequestLines => Set<PriceQuoteRequestLine>();
+    public DbSet<StockOutOrder> StockOutOrders => Set<StockOutOrder>();
+    public DbSet<StockOutOrderLine> StockOutOrderLines => Set<StockOutOrderLine>();
+    public DbSet<ShippingNote> ShippingNotes => Set<ShippingNote>();
+    public DbSet<ShippingNoteLine> ShippingNoteLines => Set<ShippingNoteLine>();
+    public DbSet<PurchaseInvoiceDocument> PurchaseInvoiceDocuments => Set<PurchaseInvoiceDocument>();
+    public DbSet<PurchaseInvoiceDocumentLine> PurchaseInvoiceDocumentLines => Set<PurchaseInvoiceDocumentLine>();
+    public DbSet<PartsQuotation> PartsQuotations => Set<PartsQuotation>();
+    public DbSet<PartsQuotationLine> PartsQuotationLines => Set<PartsQuotationLine>();
+    public DbSet<BackorderAllocation> BackorderAllocations => Set<BackorderAllocation>();
+    public DbSet<SalesInvoice> SalesInvoices => Set<SalesInvoice>();
+    public DbSet<DealerPaymentReceipt> DealerPaymentReceipts => Set<DealerPaymentReceipt>();
+    public DbSet<CreditNote> CreditNotes => Set<CreditNote>();
+    public DbSet<InventoryPeriod> InventoryPeriods => Set<InventoryPeriod>();
+    public DbSet<PeriodClosingSnapshot> PeriodClosingSnapshots => Set<PeriodClosingSnapshot>();
+    public DbSet<InventoryJournalEntry> InventoryJournalEntries => Set<InventoryJournalEntry>();
+    public DbSet<OsdClaim> OsdClaims => Set<OsdClaim>();
+    public DbSet<PriceSyncJobRun> PriceSyncJobRuns => Set<PriceSyncJobRun>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Org>().HasIndex(x => x.ApiKey).IsUnique();
@@ -75,5 +106,28 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<GoodsReceipt>().HasIndex(x => new { x.OrgId, x.GrnNo }).IsUnique();
         b.Entity<CoreReturn>().HasIndex(x => new { x.OrgId, x.CoreNo }).IsUnique();
         b.Entity<SalesReturn>().HasIndex(x => new { x.OrgId, x.RmaNo }).IsUnique();
+
+        b.Entity<DocumentSequence>().HasIndex(x => new { x.OrgId, x.DocType, x.PeriodYm }).IsUnique();
+        b.Entity<UserWarehouseScope>().HasIndex(x => new { x.OrgId, x.UserEmail, x.WarehouseCode }).IsUnique();
+        b.Entity<InventoryTypeMaster>().HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+        b.Entity<InventoryLevelTypeMaster>().HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+        b.Entity<SalesChannelMaster>().HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+        b.Entity<StockOutOrderTypeMaster>().HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
+        b.Entity<OrgDigitalCert>().HasIndex(x => new { x.OrgId, x.CertCode }).IsUnique();
+        b.Entity<EInvoiceSysConfig>().HasIndex(x => x.OrgId).IsUnique();
+        b.Entity<PriceChangeRequest>().HasIndex(x => new { x.OrgId, x.RequestNo }).IsUnique();
+        b.Entity<PriceQuoteRequest>().HasIndex(x => new { x.OrgId, x.RequestNo }).IsUnique();
+        b.Entity<StockOutOrder>().HasIndex(x => new { x.OrgId, x.OrderNo }).IsUnique();
+        b.Entity<ShippingNote>().HasIndex(x => new { x.OrgId, x.NoteNo }).IsUnique();
+        b.Entity<PurchaseInvoiceDocument>().HasIndex(x => new { x.OrgId, x.DocNo }).IsUnique();
+        b.Entity<PartsQuotation>().HasIndex(x => new { x.OrgId, x.QuoteNo }).IsUnique();
+        b.Entity<SalesInvoice>().HasIndex(x => new { x.OrgId, x.InvoiceNo }).IsUnique();
+        b.Entity<DealerPaymentReceipt>().HasIndex(x => new { x.OrgId, x.ReceiptNo }).IsUnique();
+        b.Entity<CreditNote>().HasIndex(x => new { x.OrgId, x.CreditNoteNo }).IsUnique();
+        b.Entity<InventoryPeriod>().HasIndex(x => new { x.OrgId, x.PeriodYm }).IsUnique();
+        b.Entity<PeriodClosingSnapshot>().HasIndex(x => new { x.OrgId, x.PeriodYm, x.WarehouseCode, x.PartSku }).IsUnique();
+        b.Entity<InventoryJournalEntry>().HasIndex(x => new { x.OrgId, x.JournalNo }).IsUnique();
+        b.Entity<OsdClaim>().HasIndex(x => new { x.OrgId, x.ClaimNo }).IsUnique();
+        b.Entity<PriceSyncJobRun>().HasIndex(x => new { x.OrgId, x.Tid }).IsUnique();
     }
 }

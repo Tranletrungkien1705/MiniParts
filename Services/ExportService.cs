@@ -17,6 +17,13 @@ public interface IExportService
     Task<byte[]> ExportPartsExcelAsync(string? q = null, string? category = null, bool? lowStockOnly = null, CancellationToken ct = default);
     Task<byte[]> ExportPartsPdfAsync(string? q = null, string? category = null, bool? lowStockOnly = null, CancellationToken ct = default);
     Task<byte[]?> ExportOrderSlipPdfAsync(string idOrOrderNo, CancellationToken ct = default);
+    Task<byte[]?> ExportTransferSlipPdfAsync(string idOrTransferNo, CancellationToken ct = default);
+    Task<byte[]?> ExportPoSlipPdfAsync(string poNo, CancellationToken ct = default);
+    Task<byte[]?> ExportGrnSlipPdfAsync(string grnNo, CancellationToken ct = default);
+    Task<byte[]?> ExportWorkshopSlipPdfAsync(string reqNo, CancellationToken ct = default);
+    Task<byte[]?> ExportCycleCountSlipPdfAsync(string countNo, CancellationToken ct = default);
+    Task<byte[]?> ExportStockOutSlipPdfAsync(string orderNo, CancellationToken ct = default);
+    Task<byte[]?> ExportShippingNoteSlipPdfAsync(string noteNo, CancellationToken ct = default);
     byte[] ExportTableExcel(ExportTableRequest req);
     byte[] ExportTablePdf(ExportTableRequest req);
 }
@@ -202,7 +209,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
         double margin = 34;
         double usableW = page.Width.Point - margin * 2;
-        using var g = XGraphics.FromPdfPage(page);
+        var g = XGraphics.FromPdfPage(page);
 
         // Header banner
         g.DrawRectangle(tealBrush, margin, margin, usableW, 52);
@@ -233,12 +240,21 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
         for (var i = 0; i < lines.Count; i++)
         {
+            if (y > page.Height.Point - 120)
+            {
+                g.Dispose();
+                page = doc.AddPage();
+                page.Size = PageSize.A4;
+                g = XGraphics.FromPdfPage(page);
+                y = margin;
+                DrawRow(g, margin, y, 22, cols, widths, right, tealBrush, XBrushes.White, fBold, borderPen);
+                y += 22;
+            }
             var l = lines[i];
             var bg = i % 2 == 1 ? altBrush : XBrushes.White;
             var vals = new[] { (i + 1).ToString(), l.Sku, l.Name, l.Qty.ToString("N0"), $"{l.UnitPrice:N0}", $"{l.LineTotal:N0}" };
             DrawRow(g, margin, y, 20, vals, widths, right, bg, darkBrush, fCell, borderPen);
             y += 20;
-            if (y > page.Height.Point - 120) break;
         }
 
         y += 18;
@@ -254,10 +270,212 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         g.DrawString("(Ký và ghi rõ họ tên)", fSmall, mutedBrush, new XRect(margin + sigW * 2, y + 14, sigW, 14), XStringFormats.TopCenter);
 
         g.DrawString($"In lúc {DateTime.Now:dd/MM/yyyy HH:mm} · MiniParts", fSmall, mutedBrush, new XRect(margin, page.Height.Point - 28, usableW, 14), XStringFormats.TopCenter);
+        g.Dispose();
 
         using var ms = new MemoryStream();
         doc.Save(ms, false);
         return ms.ToArray();
+    }
+
+    private byte[] RenderVoucherSlipPdf(string voucherTitle, string docNo, (string Label, string Value)[] meta, string[] cols, double[] widths, bool[] rightAlign, List<string[]> rows, string footerTotal, string[] sigLabels)
+    {
+        EnsureFontResolver();
+        using var doc = new PdfDocument();
+        doc.Info.Title = $"{voucherTitle} - {docNo}";
+        var page = doc.AddPage();
+        page.Size = PageSize.A4;
+        var g = XGraphics.FromPdfPage(page);
+
+        var fTitle = new XFont(FontFamilyName, 14, XFontStyle.Bold);
+        var fSub = new XFont(FontFamilyName, 9, XFontStyle.Regular);
+        var fBold = new XFont(FontFamilyName, 8.5, XFontStyle.Bold);
+        var fCell = new XFont(FontFamilyName, 8.2, XFontStyle.Regular);
+        var fSmall = new XFont(FontFamilyName, 7.5, XFontStyle.Regular);
+        var tealBrush = new XSolidBrush(XColor.FromArgb(15, 118, 110));
+        var darkBrush = new XSolidBrush(XColor.FromArgb(15, 23, 42));
+        var mutedBrush = new XSolidBrush(XColor.FromArgb(100, 116, 139));
+        var altBrush = new XSolidBrush(XColor.FromArgb(248, 250, 252));
+        var borderPen = new XPen(XColor.FromArgb(203, 213, 225), 0.5);
+
+        const double margin = 36;
+        double usableW = page.Width.Point - margin * 2;
+        double y = margin;
+
+        g.DrawString(voucherTitle, fTitle, tealBrush, margin, y + 14);
+        g.DrawString($"Số chứng từ: {docNo} · In lúc {DateTime.Now:dd/MM/yyyy HH:mm}", fSub, mutedBrush, margin, y + 30);
+        y += 44;
+
+        var metaRows = (int)Math.Ceiling(meta.Length / 2.0);
+        double boxH = Math.Max(40, metaRows * 18 + 14);
+        g.DrawRectangle(borderPen, altBrush, margin, y, usableW, boxH);
+        for (int i = 0; i < meta.Length; i++)
+        {
+            double mx = margin + 10 + (i % 2) * (usableW / 2);
+            double my = y + 16 + (i / 2) * 18;
+            g.DrawString($"{meta[i].Label}: {meta[i].Value}", i < 2 ? fBold : fCell, darkBrush, mx, my);
+        }
+        y += boxH + 14;
+
+        DrawRow(g, margin, y, 22, cols, widths, rightAlign, tealBrush, XBrushes.White, fBold, borderPen);
+        y += 22;
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (y > page.Height.Point - 110)
+            {
+                g.Dispose();
+                page = doc.AddPage();
+                page.Size = PageSize.A4;
+                g = XGraphics.FromPdfPage(page);
+                y = margin;
+                DrawRow(g, margin, y, 22, cols, widths, rightAlign, tealBrush, XBrushes.White, fBold, borderPen);
+                y += 22;
+            }
+            var bg = i % 2 == 1 ? altBrush : XBrushes.White;
+            DrawRow(g, margin, y, 20, rows[i], widths, rightAlign, bg, darkBrush, fCell, borderPen);
+            y += 20;
+        }
+
+        y += 14;
+        if (!string.IsNullOrWhiteSpace(footerTotal))
+            g.DrawString(footerTotal, new XFont(FontFamilyName, 10.5, XFontStyle.Bold), tealBrush, new XRect(margin, y, usableW, 18), XStringFormats.TopRight);
+
+        y += 32;
+        var sigW = usableW / Math.Max(1, sigLabels.Length);
+        for (int i = 0; i < sigLabels.Length; i++)
+        {
+            g.DrawString(sigLabels[i], fBold, darkBrush, new XRect(margin + sigW * i, y, sigW, 16), XStringFormats.TopCenter);
+            g.DrawString("(Ký và ghi rõ họ tên)", fSmall, mutedBrush, new XRect(margin + sigW * i, y + 14, sigW, 14), XStringFormats.TopCenter);
+        }
+        g.DrawString("VinaCore MiniParts · Chứng từ chuẩn PPPT", fSmall, mutedBrush, new XRect(margin, page.Height.Point - 26, usableW, 14), XStringFormats.TopCenter);
+        g.Dispose();
+
+        using var ms = new MemoryStream();
+        doc.Save(ms, false);
+        return ms.ToArray();
+    }
+
+    public async Task<byte[]?> ExportTransferSlipPdfAsync(string idOrTransferNo, CancellationToken ct = default)
+    {
+        var key = idOrTransferNo.Trim();
+        var tr = long.TryParse(key, out var lid)
+            ? await db.StockTransfers.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.Id == lid, ct)
+            : await db.StockTransfers.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.TransferNo == key, ct);
+        if (tr is null) return null;
+        var lines = await db.StockTransferLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.TransferId == tr.Id).ToListAsync(ct);
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            "PHIẾU XUẤT KHO KIÊM VẬN CHUYỂN NỘI BỘ (PXK-KVCNB)", tr.TransferNo,
+            [("Kho xuất", tr.FromWarehouseCode), ("Kho nhận", tr.ToWarehouseCode), ("Trạng thái", tr.Status.ToString()), ("Đơn vị vận chuyển", $"{tr.CarrierName ?? "Nội bộ"} · {tr.TrackingNo ?? "-"}"), ("Người lập", tr.CreatedBy ?? "-"), ("OS&D Claim", tr.OsdClaimNo ?? "Không")],
+            ["STT", "Mã SKU", "Tên phụ tùng", "SL gửi", "SL nhận", "Hỏng", "Giá trị (VNĐ)"],
+            [30, 88, 175, 48, 48, 42, usableW - 431],
+            [false, false, false, true, true, true, true],
+            lines.Select((l, i) => new[] { (i + 1).ToString(), l.Sku, l.PartName, l.SentQty.ToString("N0"), l.ReceivedQty.ToString("N0"), l.DamagedQty.ToString("N0"), $"{l.LineValue:N0}" }).ToList(),
+            $"TỔNG GIÁ TRỊ CHUYỂN KHO: {tr.TotalValue:N0} VNĐ",
+            ["NGƯỜI LẬP PHIẾU", "THỦ KHO XUẤT", "NGƯỜI VẬN CHUYỂN", "THỦ KHO NHẬN"]);
+    }
+
+    public async Task<byte[]?> ExportPoSlipPdfAsync(string poNo, CancellationToken ct = default)
+    {
+        var po = await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.PoNo == poNo.Trim(), ct);
+        if (po is null) return null;
+        var lines = await db.PurchaseOrderLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.PurchaseOrderId == po.Id).ToListAsync(ct);
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            "ĐƠN ĐẶT HÀNG NHÀ CUNG CẤP (PURCHASE ORDER)", po.PoNo,
+            [("Nhà cung cấp", $"{po.SupplierCode} - {po.SupplierName}"), ("Loại đơn OEM", po.OrderType), ("Kho nhận", po.WarehouseCode), ("Trạng thái", po.Status.ToString()), ("Người lập", po.CreatedBy ?? "-"), ("Người duyệt", po.ApprovedBy ?? "Chưa duyệt")],
+            ["STT", "Mã SKU", "Tên phụ tùng", "Đặt", "Đã nhận", "Đơn giá", "Thành tiền (VNĐ)"],
+            [30, 88, 175, 45, 50, 62, usableW - 450],
+            [false, false, false, true, true, true, true],
+            lines.Select((l, i) => new[] { (i + 1).ToString(), l.Sku, l.PartName, l.OrderedQty.ToString("N0"), l.ReceivedQty.ToString("N0"), $"{l.UnitCost:N0}", $"{l.LineTotal:N0}" }).ToList(),
+            $"TỔNG THANH TOÁN (GỒM VAT): {po.GrandTotal:N0} VNĐ",
+            ["NGƯỜI LẬP PO", "PHÒNG MUA HÀNG DUYỆT", "ĐẠI DIỆN NHÀ CUNG CẤP"]);
+    }
+
+    public async Task<byte[]?> ExportGrnSlipPdfAsync(string grnNo, CancellationToken ct = default)
+    {
+        var grn = await db.GoodsReceipts.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.GrnNo == grnNo.Trim(), ct);
+        if (grn is null) return null;
+        var lines = await db.GoodsReceiptLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.GoodsReceiptId == grn.Id).ToListAsync(ct);
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            "PHIẾU NHẬP KHO & KIỂM TRA CHẤT LƯỢNG IQC (GRN)", grn.GrnNo,
+            [("Số PO", grn.PoNo), ("Nhà cung cấp", grn.SupplierCode), ("Kho nhập", grn.WarehouseCode), ("Trạng thái", $"{grn.Status} ({grn.MatchStatus})"), ("Hóa đơn NCC", grn.InvoiceNo ?? "-"), ("Kiểm IQC bởi", grn.InspectedBy ?? "-")],
+            ["STT", "Mã SKU", "Tên phụ tùng", "Đạt", "Lỗi", "Bin", "Lô"],
+            [30, 88, 195, 42, 38, 55, usableW - 448],
+            [false, false, false, true, true, false, false],
+            lines.Select((l, i) => new[] { (i + 1).ToString(), l.Sku, l.PartName, l.AcceptedQty.ToString("N0"), l.RejectedQty.ToString("N0"), l.TargetBinCode, l.LotNo }).ToList(),
+            $"TỔNG GIÁ TRỊ NHẬP ĐẠT IQC: {grn.AcceptedAmount:N0} VNĐ",
+            ["THỦ KHO NHẬN", "NHÂN VIÊN IQC", "KẾ TOÁN KHO"]);
+    }
+
+    public async Task<byte[]?> ExportWorkshopSlipPdfAsync(string reqNo, CancellationToken ct = default)
+    {
+        var wr = await db.WorkshopRequisitions.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.ReqNo == reqNo.Trim(), ct);
+        if (wr is null) return null;
+        var lines = await db.WorkshopReqLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.RequisitionId == wr.Id).ToListAsync(ct);
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            "PHIẾU LĨNH PHỤ TÙNG XƯỞNG DỊCH VỤ (RO)", wr.ReqNo,
+            [("Lệnh sửa chữa (RO)", wr.RoNo), ("Nguồn thanh toán", wr.PayerType), ("Cố vấn dịch vụ", wr.AdvisorName), ("Kỹ thuật viên", wr.TechnicianName), ("Biển số / VIN", $"{wr.LicensePlate ?? "-"} / {wr.Vin ?? "-"}"), ("Trạng thái", wr.Status.ToString())],
+            ["STT", "Mã SKU", "Tên phụ tùng", "Bin", "YC", "Đã xuất", "Trả thừa"],
+            [30, 92, 196, 55, 45, 50, usableW - 468],
+            [false, false, false, false, true, true, true],
+            lines.Select((l, i) => new[] { (i + 1).ToString(), l.Sku, l.PartName, l.LocationBin ?? "-", l.RequestedQty.ToString("N0"), l.IssuedQty.ToString("N0"), l.ReturnedQty.ToString("N0") }).ToList(),
+            $"TỔNG GIÁ BÁN XƯỞNG: {wr.TotalSell:N0} VNĐ",
+            ["CỐ VẤN DỊCH VỤ", "THỦ KHO PHỤ TÙNG", "KỸ THUẬT VIÊN NHẬN"]);
+    }
+
+    public async Task<byte[]?> ExportCycleCountSlipPdfAsync(string countNo, CancellationToken ct = default)
+    {
+        var cc = await db.CycleCountSheets.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.CountNo == countNo.Trim(), ct);
+        if (cc is null) return null;
+        var lines = await db.CycleCountLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.CycleCountId == cc.Id).OrderBy(l => l.Sku).ToListAsync(ct);
+        var hideSys = cc.BlindCount && cc.Status is CycleCountStatus.Scheduled or CycleCountStatus.Counting;
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            hideSys ? "PHIẾU KIỂM KÊ MÙ (BLIND CYCLE COUNT)" : "BIÊN BẢN KIỂM KÊ & XỬ LÝ CHÊNH LỆCH KHO", cc.CountNo,
+            [("Kho kiểm kê", cc.WarehouseCode), ("Phạm vi ABC", cc.AbcScope), ("Trạng thái", cc.Status.ToString()), ("Chế độ", cc.BlindCount ? "Kiểm kê mù (Freeze Bin)" : "Kiểm kê mở"), ("Người lập", cc.CreatedBy ?? "-"), ("Người duyệt", cc.ApprovedBy ?? "Chưa duyệt")],
+            ["STT", "Mã SKU", "Tên phụ tùng", "Bin", "Sổ sách", "Thực đếm", "Chênh lệch"],
+            [30, 88, 185, 55, 55, 55, usableW - 468],
+            [false, false, false, false, true, true, true],
+            lines.Select((l, i) => new[] { (i + 1).ToString(), l.Sku, l.PartName, l.LocationBin ?? "-", hideSys ? "***" : l.SystemQty.ToString("N0"), l.CountedQty.ToString("N0"), hideSys ? "***" : l.VarianceQty.ToString("+#;-#;0") }).ToList(),
+            hideSys ? "PHIẾU ĐẾM MÙ — ĐÃ KHÓA BIN TRONG QUÁ TRÌNH ĐẾM" : $"TỔNG GIÁ TRỊ CHÊNH LỆCH: {cc.TotalVarianceValue:N0} VNĐ",
+            ["TỔ KIỂM KÊ", "THỦ KHO", "KẾ TOÁN TRƯỞNG DUYỆT"]);
+    }
+
+    public async Task<byte[]?> ExportStockOutSlipPdfAsync(string orderNo, CancellationToken ct = default)
+    {
+        var ord = await db.StockOutOrders.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.OrderNo == orderNo.Trim(), ct);
+        if (ord is null) return null;
+        var lines = await db.StockOutOrderLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.StockOutOrderId == ord.Id).ToListAsync(ct);
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            "PHIẾU YÊU CẦU XUẤT KHO PHỤ TÙNG (INV_STOCKOUTORDER)", ord.OrderNo,
+            [("Loại xuất kho", ord.OrderTypeCode), ("Kho xuất", ord.WarehouseCode), ("Người nhận", ord.ReceiverName), ("Chứng từ gốc", ord.RefDocNo ?? "-"), ("Trạng thái", ord.Status), ("Duyệt bởi", ord.ApprovedBy ?? "-")],
+            ["STT", "Mã SKU", "Tên phụ tùng", "Bin", "SL YC", "SL Xuất", "Giá trị (VNĐ)"],
+            [30, 88, 185, 50, 45, 45, usableW - 443],
+            [false, false, false, false, true, true, true],
+            lines.Select((l, i) => new[] { (i + 1).ToString(), l.PartSku, l.PartName, l.BinCode, l.RequestedQty.ToString("N0"), l.IssuedQty.ToString("N0"), $"{l.LineTotal:N0}" }).ToList(),
+            $"TỔNG GIÁ VỐN XUẤT KHO: {ord.TotalCost:N0} VNĐ",
+            ["NGƯỜI LẬP", "TRƯỞNG KHO DUYỆT", "NGƯỜI NHẬN HÀNG"]);
+    }
+
+    public async Task<byte[]?> ExportShippingNoteSlipPdfAsync(string noteNo, CancellationToken ct = default)
+    {
+        var note = await db.ShippingNotes.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.NoteNo == noteNo.Trim(), ct);
+        if (note is null) return null;
+        var lines = await db.ShippingNoteLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.ShippingNoteId == note.Id).ToListAsync(ct);
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            "PHIẾU VẬN CHUYỂN & GIAO NHẬN POD (SHP_SHIPPINGNOTE)", note.NoteNo,
+            [("Chứng từ tham chiếu", $"{note.RefType} · {note.RefDocNo}"), ("Đơn vị vận chuyển", $"{note.CarrierName} ({note.ShipMethodCode})"), ("Mã vận đơn", note.TrackingNo ?? "-"), ("Trạng thái", note.Status), ("Địa chỉ giao", note.DestinationAddress), ("Ký nhận POD", note.PodSignedBy ?? "Chưa ký nhận")],
+            ["STT", "Mã SKU", "Tên phụ tùng", "Số lượng", "Trọng lượng (kg)"],
+            [34, 100, 240, 65, usableW - 439],
+            [false, false, false, true, true],
+            lines.Select((l, i) => new[] { (i + 1).ToString(), l.PartSku, l.PartName, l.Qty.ToString("N0"), l.WeightKg.ToString("N1") }).ToList(),
+            $"CƯỚC VẬN CHUYỂN: {note.FreightFee:N0} VNĐ · COD: {note.CodAmount:N0} VNĐ",
+            ["KHO XUẤT HÀNG", "TÀI XẾ / ĐƠN VỊ VC", "KHÁCH HÀNG KÝ NHẬN POD"]);
     }
 
     public byte[] ExportTableExcel(ExportTableRequest req)

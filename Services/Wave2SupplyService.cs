@@ -86,9 +86,16 @@ public interface IWave2SupplyService
     Task<object> ReportVendorWorkshopAsync();
 }
 
-public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, ISupplyChainService sc) : IWave2SupplyService
+public sealed class Wave2SupplyService(
+    AppDbContext db,
+    ITenantContext tenant,
+    ISupplyChainService sc,
+    IActorContext? actor = null,
+    IInventoryLedgerService? ledger = null) : IWave2SupplyService
 {
     private Guid Org => tenant.OrgId;
+    private readonly IActorContext _actor = actor ?? new ActorContext();
+    private readonly IInventoryLedgerService _ledger = ledger ?? new InventoryLedgerService(db, tenant, actor ?? new ActorContext());
 
     // ===== 1. EXTENDED MASTERS =====
     public async Task<object> ListPriceListsAsync(string? q = null)
@@ -226,6 +233,23 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
         var newSku = dto.NewSku.Trim().ToUpperInvariant();
         if (string.IsNullOrWhiteSpace(oldSku) || string.IsNullOrWhiteSpace(newSku) || oldSku == newSku)
             throw new InvalidOperationException("Mã cũ và mã thay thế mới phải hợp lệ và khác nhau.");
+        // P1: Kiểm tra tồn tại mã mới & chặn vòng lặp chu trình
+        var newExists = await db.Parts.AsNoTracking().AnyAsync(p => p.OrgId == Org && p.Sku == newSku);
+        if (!newExists)
+            throw new InvalidOperationException($"Mã thay thế mới {newSku} không tồn tại trong danh mục phụ tùng.");
+        var dup = await db.PartSupersessions.AsNoTracking().AnyAsync(s => s.OrgId == Org && s.OldSku == oldSku && s.NewSku == newSku);
+        if (dup)
+            throw new InvalidOperationException($"Liên kết thay thế {oldSku} → {newSku} đã tồn tại.");
+        var probe = newSku;
+        for (int i = 0; i < 12; i++)
+        {
+            var next = await db.PartSupersessions.AsNoTracking().Where(s => s.OrgId == Org && s.OldSku == probe).Select(s => s.NewSku).FirstOrDefaultAsync();
+            if (string.IsNullOrWhiteSpace(next)) break;
+            if (string.Equals(next, oldSku, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Không thể lưu {oldSku} → {newSku} vì tạo vòng lặp thay thế (cycle).");
+            probe = next;
+        }
+
         var sup = new PartSupersession { OrgId = Org, OldSku = oldSku, NewSku = newSku, Direction = dto.Direction, EffectiveDate = DateTime.Now, Reason = dto.Reason.Trim() };
         db.PartSupersessions.Add(sup);
         var oldPart = await db.Parts.FirstOrDefaultAsync(p => p.OrgId == Org && p.Sku == oldSku);
@@ -645,19 +669,26 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
         var poNo = dto.PoNo.Trim().ToUpperInvariant();
         var po = await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.PoNo == poNo)
             ?? throw new InvalidOperationException($"Không tìm thấy PO {poNo}.");
-        if (po.Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.Cancelled or PurchaseOrderStatus.Received)
-            throw new InvalidOperationException($"PO {po.PoNo} ở trạng thái {po.Status} — không thể tạo phiếu nhập GRN.");
+        if (po.Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.Approved or PurchaseOrderStatus.Cancelled or PurchaseOrderStatus.Received)
+            throw new InvalidOperationException($"PO {po.PoNo} ở trạng thái {po.Status} — chỉ tạo GRN khi PO đã phát hành đặt hàng (Ordered / PartiallyReceived).");
+
+        // P0.3: Chặn mở đồng thời nhiều GRN trên cùng 1 PO (chống nhập kho đôi)
+        var openGrn = await db.GoodsReceipts.AsNoTracking()
+            .FirstOrDefaultAsync(g => g.OrgId == Org && g.PoNo == po.PoNo && g.Status != "Posted" && g.Status != "Matched3Way");
+        if (openGrn is not null)
+            throw new InvalidOperationException($"PO {po.PoNo} đang có phiếu GRN mở ({openGrn.GrnNo} · {openGrn.Status}). Hoàn tất Putaway phiếu cũ trước khi tạo GRN mới.");
 
         var poLines = await db.PurchaseOrderLines.AsNoTracking().Where(l => l.PurchaseOrderId == po.Id && l.OrderedQty > l.ReceivedQty).ToListAsync();
         if (poLines.Count == 0) throw new InvalidOperationException($"PO {po.PoNo} đã nhận đủ toàn bộ số lượng.");
 
         var parts = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
-        var grnNo = "GRN-" + DateTime.Now.ToString("yyMMddHHmmss");
+        var grnNo = await _ledger.NextSequenceAsync("GRN");
+        await using var tx = await db.Database.BeginTransactionAsync();
         var grn = new GoodsReceipt
         {
             OrgId = Org, GrnNo = grnNo, PoNo = po.PoNo, SupplierCode = po.SupplierCode, WarehouseCode = po.WarehouseCode,
             Status = "IQC_Inspecting", InvoiceNo = dto.InvoiceNo?.Trim(), InvoiceAmount = dto.InvoiceAmount ?? po.GrandTotal,
-            PoAmount = po.GrandTotal, InspectedBy = dto.InspectedBy?.Trim() ?? "Thủ kho IQC", Note = dto.Note?.Trim()
+            PoAmount = po.GrandTotal, InspectedBy = _actor.ActorId, CreatedBy = _actor.ActorId, RowVersion = 1, Note = dto.Note?.Trim()
         };
         db.GoodsReceipts.Add(grn);
         await db.SaveChangesAsync();
@@ -672,6 +703,7 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
         }).ToList();
         db.GoodsReceiptLines.AddRange(grnLines);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return new { grn.GrnNo, grn.PoNo, grn.Status, lineCount = grnLines.Count };
     }
 
@@ -707,11 +739,15 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
 
     public async Task<object?> PostPutawayGrnAsync(string grnNo)
     {
+        await _ledger.EnsurePeriodOpenAsync(DateTime.Now);
         await using var tx = await db.Database.BeginTransactionAsync();
         var grn = await db.GoodsReceipts.FirstOrDefaultAsync(x => x.OrgId == Org && x.GrnNo == grnNo.Trim());
         if (grn is null) return null;
         if (grn.Status is "Posted" or "Matched3Way")
-            throw new InvalidOperationException($"Phiếu {grn.GrnNo} đã nhập kho Putaway.");
+            throw new InvalidOperationException($"Phiếu {grn.GrnNo} đã nhập kho Putaway (chặn ghi sổ 2 lần).");
+        // P0.3: Bắt buộc hoàn tất IQC (PutawayPending) trước khi ghi sổ Putaway
+        if (grn.Status != "PutawayPending")
+            throw new InvalidOperationException($"Phiếu {grn.GrnNo} ở trạng thái {grn.Status} — bắt buộc hoàn tất kiểm tra IQC (PutawayPending) trước khi Putaway.");
 
         var lines = await db.GoodsReceiptLines.Where(l => l.GoodsReceiptId == grn.Id).ToListAsync();
         var skus = lines.Select(l => l.Sku).Distinct().ToList();
@@ -719,6 +755,7 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
         var po = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.OrgId == Org && p.PoNo == grn.PoNo);
         var poLines = po != null ? await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == po.Id).ToListAsync() : [];
         var now = DateTime.Now;
+        int totalBoAllocated = 0;
 
         foreach (var l in lines)
         {
@@ -727,41 +764,42 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
                 var prevQty = Math.Max(0, part.StockQty);
                 var newQty = prevQty + l.AcceptedQty;
                 part.CostPrice = newQty > 0 ? Math.Round((prevQty * part.CostPrice + l.AcceptedQty * l.UnitCost) / newQty, 0, MidpointRounding.AwayFromZero) : part.CostPrice;
-                part.StockQty = newQty;
-                part.LastMovedAt = now;
-                part.UpdatedAt = now;
-
-                db.StockMovements.Add(new StockMovement
-                {
-                    OrgId = Org, Sku = part.Sku, PartName = part.Name, MovementType = "PO_IN",
-                    Qty = l.AcceptedQty, BalanceAfter = part.StockQty, UnitCost = l.UnitCost, RefNo = grn.GrnNo,
-                    WarehouseCode = grn.WarehouseCode, BinCode = l.TargetBinCode,
-                    Note = $"Putaway GRN {grn.GrnNo} (PO {grn.PoNo}) vào kệ {l.TargetBinCode} · Lô {l.LotNo}", CreatedBy = grn.InspectedBy ?? "Thủ kho IQC", At = now
-                });
 
                 var lotNo = string.IsNullOrWhiteSpace(l.LotNo) ? "DEFAULT" : l.LotNo;
                 if (!await db.PartLots.AnyAsync(x => x.OrgId == Org && x.PartSku == part.Sku && x.LotNo == lotNo))
                 {
-                    db.PartLots.Add(new PartLot { OrgId = Org, PartSku = part.Sku, LotNo = lotNo, SupplierCode = grn.SupplierCode, GrnNo = grn.GrnNo, LastChargeDate = part.RequiresCoreReturn || part.IsHazmat ? now : null });
+                    db.PartLots.Add(new PartLot
+                    {
+                        OrgId = Org, PartSku = part.Sku, LotNo = lotNo, SupplierCode = grn.SupplierCode,
+                        GrnNo = grn.GrnNo, ExpiryDate = l.ExpiryDate,
+                        LastChargeDate = part.RequiresCoreReturn || part.IsHazmat ? now : null
+                    });
                 }
-                var bal = await db.PartBinBalances.FirstOrDefaultAsync(b => b.OrgId == Org && b.PartSku == part.Sku && b.WarehouseCode == grn.WarehouseCode && b.BinCode == l.TargetBinCode && b.LotNo == lotNo && b.StockCondition == "Good");
-                if (bal is null)
-                    db.PartBinBalances.Add(new PartBinBalance { OrgId = Org, PartSku = part.Sku, WarehouseCode = grn.WarehouseCode, BinCode = l.TargetBinCode, LotNo = lotNo, StockCondition = "Good", QtyOnHand = l.AcceptedQty, LastCountedAt = now });
-                else
-                    bal.QtyOnHand += l.AcceptedQty;
+
+                await _ledger.ApplyStockAsync(
+                    part, grn.WarehouseCode, l.TargetBinCode, lotNo, "Good",
+                    qtyDelta: l.AcceptedQty, reservedDelta: 0,
+                    movementType: "PO_IN", unitCost: l.UnitCost, refNo: grn.GrnNo,
+                    note: $"Putaway GRN {grn.GrnNo} (PO {grn.PoNo}) vào kệ {l.TargetBinCode} · Lô {lotNo}");
 
                 var pl = poLines.FirstOrDefault(x => string.Equals(x.Sku, part.Sku, StringComparison.OrdinalIgnoreCase));
                 if (pl != null) pl.ReceivedQty = Math.Min(pl.OrderedQty, pl.ReceivedQty + l.AcceptedQty);
+
+                // P1: Tự động phân bổ Backorder ưu tiên VOR > Warranty > Campaign > Stock
+                totalBoAllocated += await _ledger.AllocateBackordersOnReceiptAsync(part.Sku, grn.WarehouseCode, l.AcceptedQty, grn.GrnNo);
             }
 
-            // Route IQC rejected units to Quarantine bin Q1-01
-            if (l.RejectedQty > 0)
+            // Route IQC rejected units to Quarantine bin Q1-01 + sinh phiếu khiếu nại OS&D
+            if (l.RejectedQty > 0 && parts.TryGetValue(l.Sku, out var rPart))
             {
-                var qBal = await db.PartBinBalances.FirstOrDefaultAsync(b => b.OrgId == Org && b.PartSku == l.Sku && b.WarehouseCode == grn.WarehouseCode && b.BinCode == "Q1-01" && b.StockCondition == "Quarantine");
-                if (qBal is null)
-                    db.PartBinBalances.Add(new PartBinBalance { OrgId = Org, PartSku = l.Sku, WarehouseCode = grn.WarehouseCode, BinCode = "Q1-01", LotNo = "IQC-REJ", StockCondition = "Quarantine", QtyOnHand = l.RejectedQty, LastCountedAt = now });
-                else
-                    qBal.QtyOnHand += l.RejectedQty;
+                await _ledger.ApplyStockAsync(rPart, grn.WarehouseCode, "Q1-01", "IQC-REJ", "Quarantine", l.RejectedQty, 0, "IQC_REJECT", l.UnitCost, grn.GrnNo, $"Hàng IQC lỗi từ {grn.GrnNo} vào Bin cách ly Q1-01");
+                var claimNo = await _ledger.NextSequenceAsync("OSD");
+                db.OsdClaims.Add(new OsdClaim
+                {
+                    OrgId = Org, ClaimNo = claimNo, SourceType = "GRN_IQC", RefDocNo = grn.GrnNo,
+                    PartSku = l.Sku, PartName = l.PartName, ClaimType = "Damaged", ClaimQty = l.RejectedQty,
+                    ClaimValue = l.RejectedQty * l.UnitCost, Note = l.IqcNote ?? "Từ chối tại cổng IQC", CreatedBy = _actor.ActorId
+                });
             }
         }
 
@@ -772,10 +810,15 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
         }
         grn.AcceptedAmount = lines.Sum(l => l.AcceptedQty * l.UnitCost);
         grn.Status = "Posted";
+        grn.RowVersion += 1;
         grn.PostedAt = now;
         await db.SaveChangesAsync();
+
+        if (grn.AcceptedAmount > 0)
+            await _ledger.PostJournalAsync("GRN", grn.GrnNo, "156", "331", grn.AcceptedAmount, $"Nhập kho GRN {grn.GrnNo} (PO {grn.PoNo})");
+
         await tx.CommitAsync();
-        return new { grn.GrnNo, grn.Status, grn.AcceptedAmount, grn.PostedAt };
+        return new { grn.GrnNo, grn.Status, grn.AcceptedAmount, grn.PostedAt, backordersAllocated = totalBoAllocated };
     }
 
     public async Task<object?> VerifyThreeWayMatchAsync(string grnNo, ThreeWayMatchDto dto)
@@ -876,14 +919,20 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
     // ===== 6. B2B CREDIT OVERRIDE + RMA + TT78 2.1.0 / PXK-KVCNB XML =====
     public async Task<object?> OverrideOrderCreditAsync(string orderNo, OverrideCreditDto dto)
     {
+        if (_actor.IsHttpRequest)
+            _actor.EnsureRole("Duyệt ngoại lệ công nợ (Credit Override)", "Admin", "ChiefAccountant", "SalesManager");
         if (string.IsNullOrWhiteSpace(dto.Reason))
             throw new InvalidOperationException("Cần nhập lý do phê duyệt ngoại lệ công nợ (Credit Override).");
         var order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.OrderNo == orderNo.Trim());
         if (order is null) return null;
+        if (_actor.IsHttpRequest)
+            _actor.EnsureMakerNotChecker(order.CreatedBy, $"Duyệt vượt hạn mức công nợ đơn {order.OrderNo}");
         order.CreditOverrideApproved = true;
+        order.CreditOverrideBy = _actor.ActorId;
+        order.CreditOverrideAt = DateTime.Now;
         order.CreditOverrideReason = dto.Reason.Trim();
         await db.SaveChangesAsync();
-        return new { order.OrderNo, order.CreditOverrideApproved, order.CreditOverrideReason };
+        return new { order.OrderNo, order.CreditOverrideApproved, order.CreditOverrideBy, order.CreditOverrideAt, order.CreditOverrideReason };
     }
 
     public async Task<object> ListSalesReturnsAsync(string? status = null)
@@ -903,11 +952,21 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
             throw new InvalidOperationException($"Chỉ tạo RMA cho đơn đã xuất giao Shipped (đơn chưa xuất hãy Hủy đơn).");
 
         var oLines = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).ToDictionaryAsync(l => l.Sku, StringComparer.OrdinalIgnoreCase);
-        var rmaNo = "RMA-" + DateTime.Now.ToString("yyMMddHHmmss");
+
+        // P0.5: Chặn trả vượt tổng số đã giao trên tất cả các phiếu RMA của cùng đơn hàng
+        var prevRmaIds = await db.SalesReturns.AsNoTracking().Where(r => r.OrgId == Org && r.OrderNo == order.OrderNo).Select(r => r.Id).ToListAsync();
+        var prevReturnedBySku = prevRmaIds.Count > 0
+            ? (await db.SalesReturnLines.AsNoTracking().Where(l => prevRmaIds.Contains(l.SalesReturnId)).ToListAsync())
+                .GroupBy(l => l.Sku, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.Sum(x => x.Qty), StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        var rmaNo = await _ledger.NextSequenceAsync("RMA");
+        await using var tx = await db.Database.BeginTransactionAsync();
         var rma = new SalesReturn
         {
             OrgId = Org, RmaNo = rmaNo, OrderNo = order.OrderNo, DealerCode = order.DealerCode,
-            Status = "Requested", Reason = dto.Reason.Trim(), CreatedBy = dto.CreatedBy?.Trim() ?? "Đại lý B2B"
+            Status = "Requested", Reason = dto.Reason.Trim(), CreatedBy = _actor.ActorId
         };
         db.SalesReturns.Add(rma);
         await db.SaveChangesAsync();
@@ -919,19 +978,28 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
             var sku = l.Sku.Trim().ToUpperInvariant();
             if (!oLines.TryGetValue(sku, out var ol))
                 throw new InvalidOperationException($"SKU {sku} không thuộc đơn {order.OrderNo}.");
-            var qty = Math.Clamp(l.Qty, 1, ol.Qty);
-            var lr = ol.UnitPrice * qty;
+            if (l.Qty <= 0)
+                throw new InvalidOperationException($"Số lượng trả của {sku} phải > 0.");
+            var maxDelivered = ol.DeliveredQty > 0 ? ol.DeliveredQty : ol.Qty;
+            var alreadyReturned = prevReturnedBySku.TryGetValue(sku, out var pr) ? pr : 0;
+            if (alreadyReturned + l.Qty > maxDelivered)
+                throw new InvalidOperationException($"SKU {sku} trả vượt số lượng đã giao (đã trả {alreadyReturned} + yêu cầu {l.Qty} > đã giao {maxDelivered}).");
+            prevReturnedBySku[sku] = alreadyReturned + l.Qty;
+
+            var lr = ol.UnitPrice * l.Qty;
             refund += lr;
-            rLines.Add(new SalesReturnLine { OrgId = Org, SalesReturnId = rma.Id, Sku = sku, PartName = ol.Name, Qty = qty, UnitPrice = ol.UnitPrice, Condition = l.Condition, LineRefund = lr });
+            rLines.Add(new SalesReturnLine { OrgId = Org, SalesReturnId = rma.Id, Sku = sku, PartName = ol.Name, Qty = l.Qty, UnitPrice = ol.UnitPrice, Condition = l.Condition, LineRefund = lr });
         }
         rma.TotalRefund = refund;
         db.SalesReturnLines.AddRange(rLines);
         await db.SaveChangesAsync();
+        await tx.CommitAsync();
         return new { rma.RmaNo, rma.OrderNo, rma.DealerCode, rma.TotalRefund, rma.Status };
     }
 
     public async Task<object?> ProcessSalesReturnAsync(string rmaNo, string action)
     {
+        await _ledger.EnsurePeriodOpenAsync(DateTime.Now);
         await using var tx = await db.Database.BeginTransactionAsync();
         var rma = await db.SalesReturns.FirstOrDefaultAsync(x => x.OrgId == Org && x.RmaNo == rmaNo.Trim());
         if (rma is null) return null;
@@ -942,29 +1010,46 @@ public sealed class Wave2SupplyService(AppDbContext db, ITenantContext tenant, I
                 throw new InvalidOperationException($"Phiếu {rma.RmaNo} đã nhập hoàn kho.");
             var rLines = await db.SalesReturnLines.Where(l => l.SalesReturnId == rma.Id).ToListAsync();
             var parts = await db.Parts.Where(p => p.OrgId == Org && rLines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
+            decimal restockedGoodAmt = 0m;
             foreach (var l in rLines)
             {
-                if (l.Condition == "Good" && parts.TryGetValue(l.Sku, out var p))
+                if (!parts.TryGetValue(l.Sku, out var p)) continue;
+                if (l.Condition == "Good")
                 {
-                    p.StockQty += l.Qty;
-                    p.LastMovedAt = DateTime.Now;
-                    db.StockMovements.Add(new StockMovement
-                    {
-                        OrgId = Org, Sku = p.Sku, PartName = p.Name, MovementType = "RMA_IN",
-                        Qty = l.Qty, BalanceAfter = p.StockQty, UnitCost = p.CostPrice, RefNo = rma.RmaNo,
-                        WarehouseCode = rma.WarehouseCode, BinCode = p.LocationBin, Note = $"Nhập hàng trả B2B từ {rma.DealerCode} (Đơn {rma.OrderNo})", CreatedBy = "Thủ kho PT"
-                    });
+                    await _ledger.ApplyStockAsync(p, rma.WarehouseCode, p.LocationBin, "DEFAULT", "Good", l.Qty, 0, "RMA_IN", p.CostPrice, rma.RmaNo, $"Nhập hàng trả B2B từ {rma.DealerCode} (Đơn {rma.OrderNo})");
+                    restockedGoodAmt += l.LineRefund;
+                }
+                else
+                {
+                    await _ledger.ApplyStockAsync(p, rma.WarehouseCode, "Q1-01", "RMA-QUAR", "Quarantine", l.Qty, 0, "RMA_QUARANTINE", p.CostPrice, rma.RmaNo, $"Hàng trả B2B cách ly từ {rma.DealerCode}");
                 }
             }
+            // P0.5: Chỉ giảm công nợ theo đúng phần hàng Đạt (Good) đã nhập lại kho!
+            rma.RestockedAmount = restockedGoodAmt;
             var dealer = await db.Dealers.FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == rma.DealerCode);
-            if (dealer != null) dealer.CurrentDebt = Math.Max(0, dealer.CurrentDebt - rma.TotalRefund);
+            if (dealer != null && restockedGoodAmt > 0)
+                dealer.CurrentDebt = Math.Max(0, dealer.CurrentDebt - restockedGoodAmt);
             rma.Status = "Restocked";
             rma.ProcessedAt = DateTime.Now;
         }
         else if (act == "credit")
         {
+            if (rma.Status == "CreditIssued")
+                throw new InvalidOperationException($"Phiếu {rma.RmaNo} đã phát hành Credit Note ({rma.CreditNoteNo}).");
+            var cnNo = await _ledger.NextSequenceAsync("CN");
+            var creditAmt = rma.RestockedAmount > 0 ? rma.RestockedAmount : rma.TotalRefund;
+            db.CreditNotes.Add(new CreditNote
+            {
+                OrgId = Org, CreditNoteNo = cnNo, RmaNo = rma.RmaNo, OrderNo = rma.OrderNo,
+                DealerCode = rma.DealerCode, Amount = creditAmt, Reason = rma.Reason, IssuedBy = _actor.ActorId, IssuedAt = DateTime.Now
+            });
+            var inv = await db.SalesInvoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.OrderNo == rma.OrderNo);
+            if (inv is not null) inv.CreditApplied += creditAmt;
+            rma.CreditNoteNo = cnNo;
             rma.Status = "CreditIssued";
             rma.ProcessedAt = DateTime.Now;
+            if (creditAmt > 0)
+                await _ledger.PostJournalAsync("RMA_CREDIT", cnNo, "5212", "131", creditAmt, $"Phát hành Credit Note {cnNo} cho {rma.RmaNo} ({rma.DealerCode})");
         }
         else throw new InvalidOperationException($"Action RMA không hợp lệ: {action}");
         await db.SaveChangesAsync();

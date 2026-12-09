@@ -31,6 +31,7 @@ public sealed class Warehouse
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
     public string WarehouseType { get; set; } = "Hub"; // Hub | Branch | Workshop | Quarantine
+    public string InventoryLevelCode { get; set; } = "CAP-1"; // CAP-1 | CAP-2 | CAP-3
     public string? Address { get; set; }
     public string? Province { get; set; }
     public string? ManagerName { get; set; }
@@ -160,11 +161,18 @@ public sealed class PartsOrder
     public Guid OrgId { get; set; }
     public string OrderNo { get; set; } = "";
     public string DealerCode { get; set; } = "";
+    public string OrderType { get; set; } = "Stock"; // Stock | VOR | Warranty | Campaign
+    public string? PriceListCode { get; set; }
     public PartsOrderStatus Status { get; set; } = PartsOrderStatus.Draft;
+    public decimal Subtotal { get; set; }
+    public decimal DiscountTotal { get; set; }
     public decimal Total { get; set; }
     public bool CreditOverrideApproved { get; set; }
+    public string? CreditOverrideBy { get; set; }
+    public DateTime? CreditOverrideAt { get; set; }
     public string? CreditOverrideReason { get; set; }
     public string? InvoiceNo { get; set; }
+    public string? CreatedBy { get; set; }
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? ConfirmedAt { get; set; }
@@ -177,8 +185,14 @@ public sealed class PartsOrderLine
     public Guid OrgId { get; set; }
     public long OrderId { get; set; }
     public string Sku { get; set; } = "";
+    public string? OriginalSku { get; set; }
     public string Name { get; set; } = "";
     public int Qty { get; set; }
+    public int AllocatedQty { get; set; }
+    public int DeliveredQty { get; set; }
+    public int BackorderQty { get; set; }
+    public decimal ListPrice { get; set; }
+    public decimal DiscountPct { get; set; }
     public decimal UnitPrice { get; set; }
     public decimal LineTotal { get; set; }
 }
@@ -202,6 +216,7 @@ public sealed class PurchaseOrder
     public string SupplierCode { get; set; } = "";
     public string SupplierName { get; set; } = "";
     public string WarehouseCode { get; set; } = "KHO-PT01";
+    public string OrderType { get; set; } = "Stock"; // Stock | VOR | Warranty | Campaign
     public PurchaseOrderStatus Status { get; set; } = PurchaseOrderStatus.Draft;
     public bool IsAutoReorder { get; set; }
     public decimal Subtotal { get; set; }
@@ -210,6 +225,7 @@ public sealed class PurchaseOrder
     public string? Note { get; set; }
     public DateTime? ExpectedDate { get; set; }
     public string? CreatedBy { get; set; }
+    public string? ApprovedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? ApprovedAt { get; set; }
     public DateTime? OrderedAt { get; set; }
@@ -253,6 +269,11 @@ public sealed class WorkshopRequisition
     public string AdvisorName { get; set; } = "";
     public string TechnicianName { get; set; } = "";
     public string Priority { get; set; } = "Normal"; // Normal | VOR | PM
+    public string PayerType { get; set; } = "Customer"; // Customer | Warranty | Insurance | Internal
+    public string? WarrantyClaimNo { get; set; }
+    public bool IsSettled { get; set; }
+    public DateTime? SettledAt { get; set; }
+    public string? CreatedBy { get; set; }
     public string WarehouseCode { get; set; } = "KHO-PT01";
     public WorkshopReqStatus Status { get; set; } = WorkshopReqStatus.Requested;
     public decimal TotalCost { get; set; }
@@ -306,6 +327,7 @@ public sealed class StockTransfer
     public decimal TotalValue { get; set; }
     public string? Note { get; set; }
     public string? DiscrepancyNote { get; set; }
+    public string? OsdClaimNo { get; set; }
     public string? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? DispatchedAt { get; set; }
@@ -562,6 +584,8 @@ public sealed class GoodsReceipt
     public decimal VariancePct { get; set; }
     public string MatchStatus { get; set; } = "Pending"; // Pending | Matched | DiscrepancyBlocked
     public string? InspectedBy { get; set; }
+    public string? CreatedBy { get; set; }
+    public int RowVersion { get; set; } = 1;
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime? PostedAt { get; set; }
@@ -616,6 +640,8 @@ public sealed class SalesReturn
     public string WarehouseCode { get; set; } = "KHO-PT01";
     public string Status { get; set; } = "Requested"; // Requested | IQC_Checking | Restocked | CreditIssued
     public decimal TotalRefund { get; set; }
+    public decimal RestockedAmount { get; set; }
+    public string? CreditNoteNo { get; set; }
     public string Reason { get; set; } = "";
     public string? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
