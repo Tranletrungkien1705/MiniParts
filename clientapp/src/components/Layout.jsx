@@ -79,10 +79,17 @@ export function Layout({
   const [apiKeyInput, setApiKeyInput] = useState(localStorage.getItem('miniparts_apikey') || 'demo-parts');
 
   const currentItem = ALL_ITEMS.find((it) => it.path === location.pathname) || ALL_ITEMS[0];
+  const activeGroupKey = NAV_GROUPS.find((g) => g.items.some((it) => it.path === location.pathname))?.key || NAV_GROUPS[0].key;
+  const [openGroups, setOpenGroups] = useState(() => ({ [activeGroupKey]: true }));
 
   useEffect(() => {
     setMobileNavOpen(false);
-  }, [location.pathname]);
+    setOpenGroups((prev) => ({ ...prev, [activeGroupKey]: true }));
+  }, [location.pathname, activeGroupKey]);
+
+  const toggleGroup = (key) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
 
   useEffect(() => {
     const onKey = (e) => {
@@ -133,6 +140,16 @@ export function Layout({
           >
             ☰
           </button>
+          <button
+            type="button"
+            className="vc-top-btn"
+            style={{ padding: '6px 9px' }}
+            title={collapsed ? 'Mở menu trái' : 'Thu gọn menu trái'}
+            aria-label={collapsed ? 'Mở menu trái' : 'Thu gọn menu trái'}
+            onClick={() => setCollapsed((c) => !c)}
+          >
+            {collapsed ? '☰' : '⇄'}
+          </button>
           <NavLink to="/" className="vc-brand">
             <div className="vc-brand-mark">MP</div>
             <div>
@@ -153,28 +170,6 @@ export function Layout({
         </div>
 
         <div className="vc-top-right">
-          {session?.authenticated && (
-            <>
-              <button
-                type="button"
-                className="vc-top-btn export"
-                disabled={!!exportBusy || !pageExport?.onExportExcel}
-                onClick={() => handleScreenExport('xlsx')}
-                title={`Xuất Excel (.xlsx) · ${pageExport?.title || currentItem.label}`}
-              >
-                {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
-              </button>
-              <button
-                type="button"
-                className="vc-top-btn export"
-                disabled={!!exportBusy || !pageExport?.onExportPdf}
-                onClick={() => handleScreenExport('pdf')}
-                title={`In / Tải PDF · ${pageExport?.title || currentItem.label}`}
-              >
-                {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
-              </button>
-            </>
-          )}
           <button
             type="button"
             className="vc-top-btn"
@@ -237,10 +232,19 @@ export function Layout({
               const q = navFilter.trim().toLowerCase();
               const filtered = g.items.filter((it) => !q || it.label.toLowerCase().includes(q));
               if (filtered.length === 0) return null;
+              const isOpen = Boolean(q) || Boolean(openGroups[g.key]);
               return (
                 <div key={g.key}>
-                  <div className="vc-nav-group">{g.label}</div>
-                  {filtered.map((it) => (
+                  <button
+                    type="button"
+                    className="vc-nav-group"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleGroup(g.key)}
+                  >
+                    <span>{g.label}</span>
+                    <span className="vc-nav-chev">{isOpen ? '▾' : '▸'}</span>
+                  </button>
+                  {isOpen && filtered.map((it) => (
                     <NavLink
                       key={it.path}
                       to={it.path}
@@ -272,7 +276,31 @@ export function Layout({
               <span>/</span>
               <strong>{currentItem.label}</strong>
             </div>
-            <div className="row">{subbarActions}</div>
+            <div className="row">
+              {pageExport?.onExportExcel && (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={!!exportBusy}
+                  onClick={() => handleScreenExport('xlsx')}
+                  title={`Xuất Excel (.xlsx) · ${pageExport?.title || currentItem.label}`}
+                >
+                  {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+                </button>
+              )}
+              {pageExport?.onExportPdf && (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={!!exportBusy}
+                  onClick={() => handleScreenExport('pdf')}
+                  title={`In / Tải PDF · ${pageExport?.title || currentItem.label}`}
+                >
+                  {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+                </button>
+              )}
+              {subbarActions}
+            </div>
           </div>
 
           <div className="content-body">

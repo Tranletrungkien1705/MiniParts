@@ -73,16 +73,26 @@ function AppInner() {
     return fallback;
   }, []);
 
+  const [ssoError, setSsoError] = useState('');
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const ssoErr = params.get('sso_error');
     if (ssoErr) {
+      setSsoError(ssoErr);
       flash(false, `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng bấm Đăng nhập MiniSSO để thử lại.`);
       params.delete('sso_error');
       const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
       window.history.replaceState({}, '', clean);
     }
   }, [flash]);
+
+  // Auto-redirect directly to centralized MiniSSO Login when unauthenticated (ZERO sidebar menu, ZERO login popup)
+  useEffect(() => {
+    if (session.checked && !session.authenticated && !ssoError) {
+      startSsoLogin();
+    }
+  }, [session.checked, session.authenticated, ssoError, startSsoLogin]);
 
   // Clear previous screen's export config & subbar actions whenever route changes
   useEffect(() => {
@@ -161,6 +171,43 @@ function AppInner() {
     flash,
   };
 
+  // Full-page unauthenticated gate: NEVER show sidebar menu or login popup before authenticating
+  if (!session.checked || (!session.authenticated && !ssoError)) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 20 }}>
+        <div className="card" style={{ maxWidth: 420, width: '100%', textAlign: 'center', padding: 28, margin: 0 }}>
+          <div className="login-hero-mark" style={{ margin: '0 auto 12px' }}>MP</div>
+          <h2 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 800 }}>MiniParts · Đang chuyển tới MiniSSO</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            Đang đồng bộ phiên đăng nhập tập trung MiniSSO...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!session.authenticated) {
+    return (
+      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 20 }}>
+        <div className="card" style={{ maxWidth: 480, width: '100%', textAlign: 'center', padding: 28, margin: 0 }}>
+          <div className="login-hero-mark" style={{ margin: '0 auto 14px' }}>MP</div>
+          <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>Đăng nhập tập trung MiniSSO</h2>
+          <p className="muted" style={{ margin: '0 0 18px', lineHeight: 1.55 }}>
+            Phiên đăng nhập chưa hoàn tất ({ssoError}). Bấm bên dưới để xác thực một lần (SSO) trên MiniSSO.
+          </p>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 210 }}>
+              Đăng nhập tập trung qua MiniSSO
+            </button>
+            <a href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'} className="btn ghost" style={{ textDecoration: 'none' }}>
+              Đăng ký tài khoản mới
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <Layout
@@ -171,77 +218,36 @@ function AppInner() {
         clearFlash={() => setFlashMsg(null)}
         flash={flash}
         pageExport={pageExport}
-        subbarActions={
-          session.authenticated ? (
-            subbarActions
-          ) : (
-            <button type="button" className="btn sm" onClick={startSsoLogin}>
-              Đăng nhập MiniSSO
-            </button>
-          )
-        }
+        subbarActions={subbarActions}
       >
-        {!session.checked ? (
-          <div className="card muted">Đang đồng bộ phiên định danh tập trung MiniSSO...</div>
-        ) : !session.authenticated ? (
-          <div className="card auth-gate" style={{ maxWidth: 520, margin: '40px auto', textAlign: 'center', padding: 28 }}>
-            <div className="login-hero-mark" style={{ margin: '0 auto 14px' }}>
-              MP
-            </div>
-            <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>
-              MiniParts — Chuỗi cung ứng Phụ tùng OEM &amp; Kho Xưởng
-            </h2>
-            <p className="muted" style={{ margin: '0 0 20px', lineHeight: 1.55 }}>
-              Hệ thống sử dụng <strong>MiniSSO Tập trung</strong> để quản trị Tài khoản &amp; Tổ chức dùng chung cho toàn bộ hệ sinh thái VinaCore. Nếu bạn đã đăng nhập trên MiniSSO, hệ thống sẽ tự động kết nối trong 1 lần bấm.
-            </p>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 220 }}>
-                Đăng nhập tập trung qua MiniSSO
-              </button>
-              <a
-                href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
-                className="btn ghost"
-                style={{ textDecoration: 'none' }}
-              >
-                Đăng ký tài khoản mới (Lần đầu)
-              </a>
-            </div>
-            <div style={{ marginTop: 14, fontSize: 12.5 }}>
-              <a href={session.ssoPortalUrl || 'https://minisso.onrender.com/portal'} className="muted" style={{ textDecoration: 'underline' }}>
-                ← Quay lại Cổng 39 Ứng dụng VinaCore
-              </a>
-            </div>
-          </div>
-        ) : (
-          <Routes key={refreshTick}>
-            <Route path="/" element={<DashboardPage {...pageProps} />} />
-            <Route path="/operations/reorder" element={<ReorderPage {...pageProps} />} />
-            <Route path="/operations/purchase-orders" element={<PurchaseOrdersPage {...pageProps} />} />
-            <Route path="/operations/grn" element={<GrnReceivingPage {...pageProps} />} />
-            <Route path="/operations/workshop" element={<WorkshopReqPage {...pageProps} />} />
-            <Route path="/operations/core-returns" element={<CoreReturnsPage {...pageProps} />} />
-            <Route path="/operations/transfers" element={<TransfersPage {...pageProps} />} />
-            <Route path="/operations/cycle-counts" element={<CycleCountPage {...pageProps} />} />
-            <Route path="/operations/b2b-orders" element={<B2BOrdersPage {...pageProps} />} />
-            <Route path="/operations/movements" element={<MovementsPage {...pageProps} />} />
-            <Route path="/master/parts" element={<PartsMasterPage {...pageProps} />} />
-            <Route path="/master/warehouses" element={<WarehousesBinsPage {...pageProps} />} />
-            <Route path="/master/bin-lots" element={<BinLotInventoryPage {...pageProps} />} />
-            <Route path="/master/suppliers" element={<SuppliersMasterPage {...pageProps} />} />
-            <Route path="/master/dealers" element={<DealersMasterPage {...pageProps} />} />
-            <Route path="/master/price-lists" element={<PriceListsPage {...pageProps} />} />
-            <Route path="/master/fitment" element={<FitmentSupersessionPage {...pageProps} />} />
-            <Route path="/master/categories" element={<CategoriesMasterPage {...pageProps} />} />
-            <Route path="/master/config" element={<ReferenceConfigPage {...pageProps} />} />
-            <Route path="/reports/nxt-tt200" element={<ReportNxtTt200Page {...pageProps} />} />
-            <Route path="/reports/valuation-abc" element={<ReportValuationAbcPage {...pageProps} />} />
-            <Route path="/reports/aging" element={<ReportAgingPage {...pageProps} />} />
-            <Route path="/reports/stockout" element={<ReportStockoutPage {...pageProps} />} />
-            <Route path="/reports/b2b-ar" element={<ReportB2BArPage {...pageProps} />} />
-            <Route path="/reports/vendor-workshop" element={<ReportVendorWorkshopPage {...pageProps} />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        )}
+        <Routes key={refreshTick}>
+          <Route path="/" element={<DashboardPage {...pageProps} />} />
+          <Route path="/operations/reorder" element={<ReorderPage {...pageProps} />} />
+          <Route path="/operations/purchase-orders" element={<PurchaseOrdersPage {...pageProps} />} />
+          <Route path="/operations/grn" element={<GrnReceivingPage {...pageProps} />} />
+          <Route path="/operations/workshop" element={<WorkshopReqPage {...pageProps} />} />
+          <Route path="/operations/core-returns" element={<CoreReturnsPage {...pageProps} />} />
+          <Route path="/operations/transfers" element={<TransfersPage {...pageProps} />} />
+          <Route path="/operations/cycle-counts" element={<CycleCountPage {...pageProps} />} />
+          <Route path="/operations/b2b-orders" element={<B2BOrdersPage {...pageProps} />} />
+          <Route path="/operations/movements" element={<MovementsPage {...pageProps} />} />
+          <Route path="/master/parts" element={<PartsMasterPage {...pageProps} />} />
+          <Route path="/master/warehouses" element={<WarehousesBinsPage {...pageProps} />} />
+          <Route path="/master/bin-lots" element={<BinLotInventoryPage {...pageProps} />} />
+          <Route path="/master/suppliers" element={<SuppliersMasterPage {...pageProps} />} />
+          <Route path="/master/dealers" element={<DealersMasterPage {...pageProps} />} />
+          <Route path="/master/price-lists" element={<PriceListsPage {...pageProps} />} />
+          <Route path="/master/fitment" element={<FitmentSupersessionPage {...pageProps} />} />
+          <Route path="/master/categories" element={<CategoriesMasterPage {...pageProps} />} />
+          <Route path="/master/config" element={<ReferenceConfigPage {...pageProps} />} />
+          <Route path="/reports/nxt-tt200" element={<ReportNxtTt200Page {...pageProps} />} />
+          <Route path="/reports/valuation-abc" element={<ReportValuationAbcPage {...pageProps} />} />
+          <Route path="/reports/aging" element={<ReportAgingPage {...pageProps} />} />
+          <Route path="/reports/stockout" element={<ReportStockoutPage {...pageProps} />} />
+          <Route path="/reports/b2b-ar" element={<ReportB2BArPage {...pageProps} />} />
+          <Route path="/reports/vendor-workshop" element={<ReportVendorWorkshopPage {...pageProps} />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
 
         <PartDrawer
           sku={drawerSku}
