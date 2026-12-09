@@ -75,6 +75,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<OsdClaim> OsdClaims => Set<OsdClaim>();
     public DbSet<PriceSyncJobRun> PriceSyncJobRuns => Set<PriceSyncJobRun>();
 
+    // P2 Enterprise Modules
+    public DbSet<ImportShipment> ImportShipments => Set<ImportShipment>();
+    public DbSet<ImportShipmentLine> ImportShipmentLines => Set<ImportShipmentLine>();
+    public DbSet<WavePickBatch> WavePickBatches => Set<WavePickBatch>();
+    public DbSet<WavePickLine> WavePickLines => Set<WavePickLine>();
+    public DbSet<PartKitBom> PartKitBoms => Set<PartKitBom>();
+    public DbSet<PartQualityClaim> PartQualityClaims => Set<PartQualityClaim>();
+    public DbSet<PartRecallCampaign> PartRecallCampaigns => Set<PartRecallCampaign>();
+    public DbSet<IssuedEInvoice> IssuedEInvoices => Set<IssuedEInvoice>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         b.Entity<Org>().HasIndex(x => x.ApiKey).IsUnique();
@@ -129,5 +139,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<InventoryJournalEntry>().HasIndex(x => new { x.OrgId, x.JournalNo }).IsUnique();
         b.Entity<OsdClaim>().HasIndex(x => new { x.OrgId, x.ClaimNo }).IsUnique();
         b.Entity<PriceSyncJobRun>().HasIndex(x => new { x.OrgId, x.Tid }).IsUnique();
+
+        b.Entity<ImportShipment>().HasIndex(x => new { x.TenantId, x.ShipmentCode }).IsUnique();
+        b.Entity<WavePickBatch>().HasIndex(x => new { x.TenantId, x.WaveCode }).IsUnique();
+        b.Entity<PartQualityClaim>().HasIndex(x => new { x.TenantId, x.ClaimCode }).IsUnique();
+        b.Entity<PartRecallCampaign>().HasIndex(x => new { x.TenantId, x.RecallCode }).IsUnique();
+        b.Entity<IssuedEInvoice>().HasIndex(x => new { x.TenantId, x.InvoiceNo }).IsUnique();
     }
 }

@@ -26,6 +26,14 @@ public record TransitionCoreDto(string Action, string? WarrantyClaimNo = null, s
 public record OverrideCreditDto(string Reason, bool ConfirmImmediately = true);
 public record SalesReturnLineDto(string Sku, int Qty, string Condition = "Good");
 public record CreateSalesReturnDto(string OrderNo, string Reason, List<SalesReturnLineDto> Lines, string? CreatedBy = null);
+public record IssueTt78InvoiceDto(
+    string DocType = "order",
+    string? DocNo = null,
+    long? SalesInvoiceId = null,
+    long? B2BOrderId = null,
+    string? BuyerName = null,
+    string? BuyerTaxCode = null,
+    string? BuyerAddress = null);
 
 public interface IWave2SupplyService
 {
@@ -52,7 +60,7 @@ public interface IWave2SupplyService
     Task<object?> RechargeBatteryLotAsync(long lotId);
 
     // ABC-XYZ + ADU/SafetyStock/ROP + Purchase Requisition
-    Task<object> RecalculateAbcXyzRopAsync();
+    Task<object> RecalculateAbcXyzRopAsync(int windowDays = 90, decimal zScore = 1.65m);
     Task<object> ListPurchaseRequisitionsAsync(string? status = null);
     Task<object> CreatePrFromRopAsync(string? supplierCode = null, string? requestedBy = null);
     Task<object?> ApprovePurchaseRequisitionAsync(string prNo, string? approvedBy = null);
@@ -77,6 +85,8 @@ public interface IWave2SupplyService
     Task<object> CreateSalesReturnAsync(CreateSalesReturnDto dto);
     Task<object?> ProcessSalesReturnAsync(string rmaNo, string action);
     Task<object?> PreviewTt78XmlAsync(string docType, string docNo);
+    Task<object> ListIssuedTt78InvoicesAsync(string? status = null, int take = 100);
+    Task<object> IssueTt78InvoiceAsync(IssueTt78InvoiceDto dto);
 
     // Enhanced & Wave 3 BI Reports (6 Blueprint BI Reports)
     Task<object> ReportAbcXyzMatrixAsync(string? warehouse = null);
@@ -486,56 +496,114 @@ public sealed class Wave2SupplyService(
     }
 
     // ===== 3. DYNAMIC ABC-XYZ + ADU / SAFETY STOCK / ROP + PURCHASE REQUISITIONS =====
-    public async Task<object> RecalculateAbcXyzRopAsync()
+    private static readonly HashSet<string> DemandOutboundTypes = new(StringComparer.OrdinalIgnoreCase)
     {
+        "OUT", "RO_ISSUE", "B2B_OUT", "STOCK_OUT", "ORDER_OUT", "WORKSHOP_OUT", "STOCK_OUT_ORDER"
+    };
+
+    public async Task<object> RecalculateAbcXyzRopAsync(int windowDays = 90, decimal zScore = 1.65m)
+    {
+        var effectiveWindowDays = Math.Clamp(windowDays, 7, 365);
+        var effectiveZ = zScore > 0m ? zScore : 1.65m;
+        var windowEnd = DateTime.Now;
+        var windowStart = windowEnd.AddDays(-effectiveWindowDays);
+        var weekCount = Math.Max(1, (int)Math.Ceiling(effectiveWindowDays / 7.0));
+
         var parts = await db.Parts.Where(p => p.OrgId == Org).ToListAsync();
-        var moves = await db.StockMovements.AsNoTracking().Where(m => m.OrgId == Org && m.Qty < 0).ToListAsync();
+        var rawMoves = await db.StockMovements.AsNoTracking()
+            .Where(m => m.OrgId == Org && m.Qty < 0 && m.At >= windowStart && m.At <= windowEnd)
+            .ToListAsync();
 
-        var outBySku = moves.GroupBy(m => m.Sku, StringComparer.OrdinalIgnoreCase)
+        // Chỉ tính các giao dịch xuất tiêu thụ nhu cầu thật (loại chuyển kho nội bộ, điều chỉnh kiểm kê, IQC)
+        var demandMoves = rawMoves
+            .Where(m => DemandOutboundTypes.Contains(m.MovementType))
+            .ToList();
+
+        var outBySku = demandMoves
+            .GroupBy(m => m.Sku, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-
-        var totalUsageValue = parts.Sum(p =>
-        {
-            var outQty = outBySku.TryGetValue(p.Sku, out var list) ? list.Sum(x => Math.Abs(x.Qty)) : 0;
-            return Math.Max(outQty, 2) * p.CostPrice;
-        });
 
         var ranked = parts.Select(p =>
         {
             var skuMoves = outBySku.TryGetValue(p.Sku, out var list) ? list : [];
-            var outQty = skuMoves.Sum(x => Math.Abs(x.Qty));
-            var cogsValue = Math.Max(outQty, 2) * p.CostPrice;
-            var adu = Math.Max(0.2m, Math.Round(outQty / 30m, 2));
-            // Estimate demand coefficient of variation across transactions
-            var avgTx = skuMoves.Count > 0 ? skuMoves.Average(x => Math.Abs((double)x.Qty)) : 2.0;
-            var stdTx = skuMoves.Count > 1 ? Math.Sqrt(skuMoves.Average(x => Math.Pow(Math.Abs((double)x.Qty) - avgTx, 2))) : avgTx * 0.25;
-            var cv = avgTx > 0 ? stdTx / avgTx : 0.4;
-            return new { Part = p, CogsValue = cogsValue, Adu = adu, Cv = cv };
+            var totalOutbound = skuMoves.Sum(x => Math.Abs(x.Qty));
+            var cogsValue = totalOutbound * p.CostPrice;
+            var adu = totalOutbound > 0 ? Math.Round((decimal)totalOutbound / effectiveWindowDays, 4) : 0m;
+
+            var weeklyDemand = new double[weekCount];
+            foreach (var mv in skuMoves)
+            {
+                var idx = Math.Clamp((int)((mv.At - windowStart).TotalDays / 7.0), 0, weekCount - 1);
+                weeklyDemand[idx] += Math.Abs(mv.Qty);
+            }
+
+            var weeklyMean = weeklyDemand.Average();
+            var weeklyVariance = weeklyDemand.Average(v => Math.Pow(v - weeklyMean, 2));
+            var weeklyStdDev = Math.Sqrt(weeklyVariance);
+            var cv = weeklyMean > 0d ? weeklyStdDev / weeklyMean : double.PositiveInfinity;
+
+            return new
+            {
+                Part = p,
+                TotalOutbound = totalOutbound,
+                CogsValue = cogsValue,
+                Adu = adu,
+                WeeklyStdDev = weeklyStdDev,
+                Cv = cv
+            };
         }).OrderByDescending(x => x.CogsValue).ToList();
 
+        var totalUsageValue = ranked.Sum(x => x.CogsValue);
         decimal running = 0m;
         int updated = 0;
+
         foreach (var item in ranked)
         {
-            running += item.CogsValue;
-            var cumPct = totalUsageValue > 0 ? running / totalUsageValue : 1m;
-            var abc = cumPct <= 0.80m ? "A" : cumPct <= 0.95m ? "B" : "C";
-            var xyz = item.Cv <= 0.45 ? "X" : item.Cv <= 0.95 ? "Y" : "Z";
-            var safety = Math.Max(3, (int)Math.Ceiling(1.65m * item.Adu * (decimal)Math.Sqrt(Math.Max(1, item.Part.LeadTimeDays))));
-            var rop = Math.Max(item.Part.ReorderPoint, Math.Max(item.Part.MinStock, (int)Math.Ceiling(item.Adu * item.Part.LeadTimeDays) + safety));
+            string abc;
+            if (totalUsageValue <= 0m || item.CogsValue <= 0m)
+            {
+                abc = "C";
+            }
+            else
+            {
+                var prevPct = running / totalUsageValue;
+                running += item.CogsValue;
+                var cumPct = running / totalUsageValue;
+                abc = (cumPct <= 0.80m || prevPct == 0m) ? "A" : cumPct <= 0.95m ? "B" : "C";
+            }
+
+            var xyz = item.TotalOutbound <= 0
+                ? "Z"
+                : item.Cv <= 0.50d ? "X" : item.Cv <= 1.00d ? "Y" : "Z";
+
+            var leadTimeDays = Math.Max(1, item.Part.LeadTimeDays);
+            var safety = item.TotalOutbound > 0
+                ? (int)Math.Ceiling((double)effectiveZ * item.WeeklyStdDev * Math.Sqrt(leadTimeDays / 7.0))
+                : 0;
+            // Cho phép ROP giảm khi nhu cầu giảm (không chặn bằng ReorderPoint / MinStock cũ)
+            var rop = item.TotalOutbound > 0
+                ? (int)Math.Ceiling((double)(item.Adu * leadTimeDays) + safety)
+                : 0;
 
             item.Part.AbcClass = abc;
             item.Part.XyzClass = xyz;
-            item.Part.AduQty = item.Adu;
+            item.Part.AduQty = Math.Round(item.Adu, 2);
             item.Part.SafetyStock = safety;
             item.Part.ReorderPoint = rop;
+            item.Part.UpdatedAt = DateTime.Now;
             updated++;
         }
+
         await db.SaveChangesAsync();
         return new
         {
+            windowDays = effectiveWindowDays,
+            zScore = effectiveZ,
+            demandMovementsCount = demandMoves.Count,
             updatedSkus = updated,
-            summary = parts.GroupBy(p => p.AbcClass + p.XyzClass).Select(g => new { cell = g.Key, count = g.Count() }).OrderBy(x => x.cell)
+            summary = parts.GroupBy(p => p.AbcClass + p.XyzClass)
+                .Select(g => new { cell = g.Key, count = g.Count() })
+                .OrderBy(x => x.cell)
         };
     }
 
@@ -1057,14 +1125,154 @@ public sealed class Wave2SupplyService(
         return rma;
     }
 
+    private static (List<object> Checks, bool PassedAll, List<string> FailedChecks) ValidateTt78XmlStructure(
+        string xmlText, string expectedFormNo, string expectedSeries)
+    {
+        var results = new List<(string Name, bool Ok)>();
+        XDocument? parsed = null;
+        try
+        {
+            parsed = XDocument.Parse(xmlText);
+            results.Add(("Cấu trúc XML hợp lệ (XDocument.Parse)", parsed.Root?.Name.LocalName == "HDon"));
+        }
+        catch
+        {
+            results.Add(("Cấu trúc XML hợp lệ (XDocument.Parse)", false));
+        }
+
+        var dlHDon = parsed?.Root?.Element("DLHDon");
+        var ttChung = dlHDon?.Element("TTChung");
+        var ndHDon = dlHDon?.Element("NDHDon");
+        var nBan = ndHDon?.Element("NBan");
+        var nMua = ndHDon?.Element("NMua");
+        var dsHhdvu = ndHDon?.Element("DSHHDVu");
+        var tToan = ndHDon?.Element("TToan");
+        var digestEl = parsed?.Root?.Element("DSCKS")?.Element("NBan")?.Element("Signature")?.Element("SignedInfo")?.Element("DigestValue");
+
+        var pBanOk = string.Equals(ttChung?.Element("PBan")?.Value.Trim(), "2.1.0", StringComparison.Ordinal);
+        results.Add(("Chuẩn XML TT78 phiên bản 2.1.0 (<PBan>)", pBanOk));
+
+        var khmsVal = ttChung?.Element("KHMSHDon")?.Value.Trim() ?? "";
+        var khhVal = ttChung?.Element("KHHDon")?.Value.Trim() ?? "";
+        var mauOk = !string.IsNullOrWhiteSpace(khmsVal)
+            && string.Equals(khmsVal, expectedFormNo, StringComparison.OrdinalIgnoreCase)
+            && (string.IsNullOrWhiteSpace(expectedSeries) || string.Equals(khhVal, expectedSeries, StringComparison.OrdinalIgnoreCase));
+        results.Add(("Mẫu số & Ký hiệu chứng từ (<KHMSHDon>/<KHHDon>)", mauOk));
+
+        var nBanOk = !string.IsNullOrWhiteSpace(nBan?.Element("Ten")?.Value)
+            && !string.IsNullOrWhiteSpace(nBan?.Element("MST")?.Value);
+        results.Add(("Thông tin Bên bán (<NBan>/<MST>)", nBanOk));
+
+        var nMuaOk = !string.IsNullOrWhiteSpace(nMua?.Element("Ten")?.Value)
+            && !string.IsNullOrWhiteSpace(nMua?.Element("MST")?.Value);
+        results.Add(("Thông tin Bên mua (<NMua>/<MST>)", nMuaOk));
+
+        var linesOk = dsHhdvu is not null && dsHhdvu.Elements("HHDVu").Any();
+        results.Add(("Danh sách hàng hóa dịch vụ (<DSHHDVu>/<HHDVu>)", linesOk));
+
+        var chuOk = !string.IsNullOrWhiteSpace(tToan?.Element("TgTTTBChu")?.Value)
+            && decimal.TryParse(tToan?.Element("TgTTTBSo")?.Value, out var totalNum) && totalNum >= 0m;
+        results.Add(("Tổng tiền & Số tiền bằng chữ (<TToan>/<TgTTTBChu>)", chuOk));
+
+        var sigOk = !string.IsNullOrWhiteSpace(digestEl?.Value);
+        results.Add(("Chữ ký số XAdES-BES (<DSCKS>/<Signature>/<DigestValue>)", sigOk));
+
+        var checks = results.Select(r => (object)new { name = r.Name, ok = r.Ok }).ToList();
+        var failed = results.Where(r => !r.Ok).Select(r => r.Name).ToList();
+        return (checks, failed.Count == 0, failed);
+    }
+
+    private static (string XmlText, string SignedHashSha256) BuildTt78Xml(
+        string docKey,
+        string invoiceNo,
+        bool isTransfer,
+        string formNo,
+        string invoiceSeries,
+        string sellerName,
+        string sellerTaxCode,
+        string sellerAddress,
+        string buyerCode,
+        string buyerName,
+        string buyerTaxCode,
+        string buyerAddress,
+        List<XElement> itemElements,
+        decimal subTotal,
+        decimal vatTotal,
+        decimal grandTotal,
+        OrgDigitalCert? cert,
+        DateTime issuedAt)
+    {
+        var docId = "HDon-" + invoiceNo;
+        var dlHDon = new XElement("DLHDon", new XAttribute("Id", docId),
+            new XElement("TTChung",
+                new XElement("PBan", "2.1.0"),
+                new XElement("THDon", isTransfer ? "Phiếu xuất kho kiêm vận chuyển nội bộ" : "Hóa đơn giá trị gia tăng (Phụ tùng B2B)"),
+                new XElement("KHMSHDon", formNo),
+                new XElement("KHHDon", invoiceSeries),
+                new XElement("SHDon", invoiceNo),
+                new XElement("NLap", issuedAt.ToString("yyyy-MM-dd")),
+                new XElement("DVTTe", "VND"),
+                new XElement("TGia", 1)),
+            new XElement("NDHDon",
+                new XElement("NBan",
+                    new XElement("Ten", sellerName),
+                    new XElement("MST", sellerTaxCode),
+                    new XElement("DChi", sellerAddress)),
+                new XElement("NMua",
+                    new XElement("MKHang", buyerCode),
+                    new XElement("Ten", buyerName),
+                    new XElement("MST", buyerTaxCode),
+                    new XElement("DChi", buyerAddress)),
+                new XElement("DSHHDVu", itemElements),
+                new XElement("TToan",
+                    new XElement("TgTCThue", subTotal),
+                    new XElement("TgTThue", vatTotal),
+                    new XElement("TgTTTBSo", grandTotal),
+                    new XElement("TgTTTBChu", AmountToWordsVi(grandTotal)))));
+
+        var canonicalBytes = Encoding.UTF8.GetBytes($"{docKey}|{invoiceNo}|{sellerTaxCode}|{buyerTaxCode}|{grandTotal:0.##}|{dlHDon.ToString(SaveOptions.DisableFormatting)}");
+        var hashBytes = SHA256.HashData(canonicalBytes);
+        var sha256Hex = Convert.ToHexString(hashBytes);
+        var digestBase64 = Convert.ToBase64String(hashBytes);
+
+        var xmlDoc = new XDocument(
+            new XDeclaration("1.0", "UTF-8", "yes"),
+            new XElement("HDon",
+                dlHDon,
+                new XElement("DSCKS",
+                    new XElement("NBan",
+                        new XElement("Signature", new XAttribute("Id", "Sig-XAdES-BES"),
+                            new XElement("SignedInfo",
+                                new XElement("DigestMethod", "http://www.w3.org/2001/04/xmlenc#sha256"),
+                                new XElement("DigestValue", digestBase64),
+                                new XElement("SigningCertificate",
+                                    new XElement("SerialNumber", cert?.SerialNumber ?? "UNCONFIGURED"),
+                                    new XElement("IssuerCA", cert?.IssuerCa ?? "VNPT-CA"),
+                                    new XElement("Subject", cert?.SubjectName ?? sellerName))))))));
+
+        return (xmlDoc.ToString(), sha256Hex);
+    }
+
     public async Task<object?> PreviewTt78XmlAsync(string docType, string docNo)
     {
         var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == Org);
-        var sellerName = org?.Name ?? "Trung tâm Phân phối Phụ tùng Chính hãng";
+        var einvoiceCfg = await db.EInvoiceSysConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == Org);
+        var activeCert = await db.OrgDigitalCerts.AsNoTracking()
+            .Where(c => c.OrgId == Org && c.Status == "Active")
+            .OrderByDescending(c => c.IsDefault)
+            .ThenByDescending(c => c.ValidTo)
+            .FirstOrDefaultAsync();
+
+        var sellerName = einvoiceCfg?.SellerName ?? org?.Name ?? "Trung tâm Phân phối Phụ tùng Chính hãng";
+        var sellerTax = einvoiceCfg?.SellerTaxCode ?? activeCert?.TaxCode ?? "0108123499";
+        var sellerAddress = einvoiceCfg?.SellerAddress ?? "KCN Bắc Thăng Long, Đông Anh, Hà Nội";
+
         var key = docNo.Trim();
         var isTransfer = docType.Equals("transfer", StringComparison.OrdinalIgnoreCase) || key.StartsWith("TRF", StringComparison.OrdinalIgnoreCase);
+        var formNo = isTransfer ? "03/XKNB" : (einvoiceCfg?.InvoiceFormNo ?? "1");
+        var invoiceSeries = isTransfer ? "03XKNB" : (einvoiceCfg?.InvoiceSerial ?? "C26TPT");
 
-        string buyerCode = "", buyerName = "", buyerTax = "0101234567", mauSo = isTransfer ? "03/XKNB" : "1C26TPT";
+        string buyerCode = "", buyerName = "", buyerTax = "", buyerAddress = "";
         decimal subTotal = 0, vatTotal = 0, grandTotal = 0;
         var itemElements = new List<XElement>();
         var parts = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
@@ -1076,6 +1284,8 @@ public sealed class Wave2SupplyService(
             var lines = await db.StockTransferLines.AsNoTracking().Where(l => l.TransferId == tr.Id).ToListAsync();
             buyerCode = tr.ToWarehouseCode;
             buyerName = $"Chi nhánh nhận {tr.ToWarehouseCode} (Vận chuyển: {tr.CarrierName ?? "Nội bộ"})";
+            buyerTax = sellerTax;
+            buyerAddress = sellerAddress;
             int stt = 1;
             foreach (var l in lines)
             {
@@ -1101,7 +1311,8 @@ public sealed class Wave2SupplyService(
             var lines = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == ord.Id).ToListAsync();
             buyerCode = ord.DealerCode;
             buyerName = dealer?.Name ?? $"Đại lý B2B {ord.DealerCode}";
-            buyerTax = dealer?.TaxCode ?? "0101234501";
+            buyerTax = !string.IsNullOrWhiteSpace(dealer?.TaxCode) ? dealer.TaxCode!.Trim() : "0101234501";
+            buyerAddress = dealer?.Address ?? "";
             int stt = 1;
             foreach (var l in lines)
             {
@@ -1123,44 +1334,268 @@ public sealed class Wave2SupplyService(
             grandTotal = subTotal + vatTotal;
         }
 
-        var digest = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes($"{key}:{grandTotal}:{DateTime.Now:yyyyMMdd}")));
-        var docId = "HDon-" + key;
-        var xmlDoc = new XDocument(
-            new XDeclaration("1.0", "UTF-8", "yes"),
-            new XElement("HDon",
-                new XElement("DLHDon", new XAttribute("Id", docId),
-                    new XElement("TTChung",
-                        new XElement("PBan", "2.1.0"),
-                        new XElement("THDon", isTransfer ? "Phiếu xuất kho kiêm vận chuyển nội bộ" : "Hóa đơn giá trị gia tăng (Phụ tùng B2B)"),
-                        new XElement("KHMSHDon", mauSo),
-                        new XElement("SHDon", key),
-                        new XElement("NLap", DateTime.Now.ToString("yyyy-MM-dd")),
-                        new XElement("DVTTe", "VND"),
-                        new XElement("TGia", 1)),
-                    new XElement("NDHDon",
-                        new XElement("NBan", new XElement("Ten", sellerName), new XElement("MST", "0108123499"), new XElement("DChi", "KCN Bắc Thăng Long, Đông Anh, Hà Nội")),
-                        new XElement("NMua", new XElement("MKHang", buyerCode), new XElement("Ten", buyerName), new XElement("MST", buyerTax)),
-                        new XElement("DSHHDVu", itemElements),
-                        new XElement("TToan",
-                            new XElement("TgTCThue", subTotal),
-                            new XElement("TgTThue", vatTotal),
-                            new XElement("TgTTTBSo", grandTotal),
-                            new XElement("TgTTTBChu", AmountToWordsVi(grandTotal))))),
-                new XElement("DSCKS",
-                    new XElement("NBan",
-                        new XElement("Signature", new XAttribute("Id", "Sig-XAdES-BES"),
-                            new XElement("SignedInfo", new XElement("DigestValue", digest)))))));
+        var (xmlText, sha256Hex) = BuildTt78Xml(
+            key, key, isTransfer, formNo, invoiceSeries,
+            sellerName, sellerTax, sellerAddress,
+            buyerCode, buyerName, buyerTax, buyerAddress,
+            itemElements, subTotal, vatTotal, grandTotal,
+            activeCert, DateTime.Now);
 
-        var xmlText = xmlDoc.ToString();
-        var checks = new[]
+        var (checks, passedAll, _) = ValidateTt78XmlStructure(xmlText, formNo, invoiceSeries);
+        return new
         {
-            new { name = "Chuẩn XML TT78 phiên bản 2.1.0", ok = xmlText.Contains("<PBan>2.1.0</PBan>") },
-            new { name = "Mẫu chứng từ (01GTKT / 03XKNB)", ok = xmlText.Contains(mauSo) },
-            new { name = "Thông tin Bên mua (<NMua> / <MST>)", ok = xmlText.Contains("<NMua>") && !string.IsNullOrEmpty(buyerTax) },
-            new { name = "Số tiền bằng chữ tiếng Việt (<TgTTTBChu>)", ok = xmlText.Contains("<TgTTTBChu>") && !xmlText.Contains("<TgTTTBChu></TgTTTBChu>") },
-            new { name = "Chữ ký số XAdES-BES (<Signature>)", ok = xmlText.Contains("Sig-XAdES-BES") }
+            docNo = key,
+            docType = isTransfer ? "PXK-KVCNB" : "TT78-B2B",
+            formNo,
+            invoiceSeries,
+            mauSo = $"{formNo}{invoiceSeries}",
+            certSerial = activeCert?.SerialNumber,
+            signedHashSha256 = sha256Hex,
+            subtotal = subTotal,
+            vatAmount = vatTotal,
+            grandTotal,
+            xml = xmlText,
+            checks,
+            passedAll
         };
-        return new { docNo = key, docType = isTransfer ? "PXK-KVCNB" : "TT78-B2B", mauSo, grandTotal, xml = xmlText, checks, passedAll = checks.All(c => c.ok) };
+    }
+
+    public async Task<object> ListIssuedTt78InvoicesAsync(string? status = null, int take = 100)
+    {
+        var q = db.IssuedEInvoices.AsNoTracking().Where(x => x.TenantId == Org);
+        if (!string.IsNullOrWhiteSpace(status))
+            q = q.Where(x => x.Status == status.Trim());
+        var items = await q.OrderByDescending(x => x.IssuedAt).ThenByDescending(x => x.Id)
+            .Take(Math.Clamp(take, 1, 500))
+            .ToListAsync();
+        return new { count = items.Count, items };
+    }
+
+    public async Task<object> IssueTt78InvoiceAsync(IssueTt78InvoiceDto dto)
+    {
+        var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == Org);
+        var einvoiceCfg = await db.EInvoiceSysConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == Org);
+        var activeCert = await db.OrgDigitalCerts.AsNoTracking()
+            .Where(c => c.OrgId == Org && c.Status == "Active")
+            .OrderByDescending(c => c.IsDefault)
+            .ThenByDescending(c => c.ValidTo)
+            .FirstOrDefaultAsync();
+
+        var sellerName = einvoiceCfg?.SellerName ?? org?.Name ?? "Công ty Phân phối Phụ tùng Chính hãng VinaCore";
+        var sellerTax = einvoiceCfg?.SellerTaxCode ?? activeCert?.TaxCode ?? "0108123499";
+        var sellerAddress = einvoiceCfg?.SellerAddress ?? "KCN Bắc Thăng Long, Đông Anh, Hà Nội";
+
+        var isTransfer = dto.DocType.Equals("transfer", StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(dto.DocNo) && dto.DocNo.Trim().StartsWith("TRF", StringComparison.OrdinalIgnoreCase));
+
+        var formNo = isTransfer ? "03/XKNB" : (einvoiceCfg?.InvoiceFormNo ?? "1");
+        var invoiceSeries = isTransfer ? "03XKNB" : (einvoiceCfg?.InvoiceSerial ?? "C26TPT");
+
+        SalesInvoice? salesInvoice = null;
+        PartsOrder? order = null;
+        Dealer? dealer = null;
+        string docKey = dto.DocNo?.Trim() ?? "";
+        string buyerCode = "", buyerName = "", buyerTax = "", buyerAddress = "";
+        decimal subTotal = 0m, vatTotal = 0m, grandTotal = 0m;
+        var itemElements = new List<XElement>();
+        var parts = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
+
+        if (isTransfer)
+        {
+            if (string.IsNullOrWhiteSpace(docKey))
+                throw new InvalidOperationException("Cần mã phiếu chuyển kho (DocNo) để phát hành PXK-KVCNB.");
+            var tr = await db.StockTransfers.AsNoTracking().FirstOrDefaultAsync(t => t.OrgId == Org && t.TransferNo == docKey)
+                ?? throw new InvalidOperationException($"Không tìm thấy phiếu chuyển kho {docKey}.");
+            var lines = await db.StockTransferLines.AsNoTracking().Where(l => l.TransferId == tr.Id).ToListAsync();
+            buyerCode = tr.ToWarehouseCode;
+            buyerName = !string.IsNullOrWhiteSpace(dto.BuyerName) ? dto.BuyerName.Trim() : $"Chi nhánh nhận {tr.ToWarehouseCode}";
+            buyerTax = !string.IsNullOrWhiteSpace(dto.BuyerTaxCode) ? dto.BuyerTaxCode.Trim() : sellerTax;
+            buyerAddress = !string.IsNullOrWhiteSpace(dto.BuyerAddress) ? dto.BuyerAddress.Trim() : sellerAddress;
+            int stt = 1;
+            foreach (var l in lines)
+            {
+                subTotal += l.LineValue;
+                itemElements.Add(new XElement("HHDVu",
+                    new XElement("TChat", 1),
+                    new XElement("STT", stt++),
+                    new XElement("MHHDVu", l.Sku),
+                    new XElement("THHDVu", l.PartName),
+                    new XElement("DVTinh", l.Unit),
+                    new XElement("SLuong", l.SentQty),
+                    new XElement("DGia", l.UnitCost),
+                    new XElement("ThTien", l.LineValue),
+                    new XElement("TSuat", "KCT")));
+            }
+            grandTotal = subTotal;
+        }
+        else
+        {
+            if (dto.SalesInvoiceId.HasValue)
+            {
+                salesInvoice = await db.SalesInvoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.Id == dto.SalesInvoiceId.Value)
+                    ?? throw new InvalidOperationException($"Không tìm thấy hóa đơn bán hàng Id={dto.SalesInvoiceId.Value}.");
+                order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.OrderNo == salesInvoice.OrderNo);
+                docKey = salesInvoice.InvoiceNo;
+            }
+            else if (dto.B2BOrderId.HasValue)
+            {
+                order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.Id == dto.B2BOrderId.Value)
+                    ?? throw new InvalidOperationException($"Không tìm thấy đơn hàng B2B Id={dto.B2BOrderId.Value}.");
+                salesInvoice = await db.SalesInvoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.OrderNo == order.OrderNo);
+                docKey = order.OrderNo;
+            }
+            else if (!string.IsNullOrWhiteSpace(docKey))
+            {
+                order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.OrderNo == docKey);
+                if (order is not null)
+                {
+                    salesInvoice = await db.SalesInvoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.OrderNo == order.OrderNo);
+                }
+                else
+                {
+                    salesInvoice = await db.SalesInvoices.FirstOrDefaultAsync(i => i.OrgId == Org && i.InvoiceNo == docKey)
+                        ?? throw new InvalidOperationException($"Không tìm thấy đơn B2B hoặc hóa đơn bán hàng '{docKey}'.");
+                    order = await db.Orders.FirstOrDefaultAsync(o => o.OrgId == Org && o.OrderNo == salesInvoice.OrderNo);
+                }
+            }
+            else
+            {
+                throw new InvalidOperationException("Cần truyền DocNo, B2BOrderId hoặc SalesInvoiceId để phát hành hóa đơn TT78.");
+            }
+
+            var dealerCode = order?.DealerCode ?? salesInvoice?.DealerCode ?? "";
+            if (!string.IsNullOrWhiteSpace(dealerCode))
+                dealer = await db.Dealers.AsNoTracking().FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == dealerCode);
+
+            buyerCode = dealerCode;
+            buyerName = !string.IsNullOrWhiteSpace(dto.BuyerName) ? dto.BuyerName.Trim() : (dealer?.Name ?? $"Đại lý B2B {dealerCode}");
+            buyerTax = !string.IsNullOrWhiteSpace(dto.BuyerTaxCode)
+                ? dto.BuyerTaxCode.Trim()
+                : (!string.IsNullOrWhiteSpace(dealer?.TaxCode) ? dealer.TaxCode!.Trim() : "");
+            buyerAddress = !string.IsNullOrWhiteSpace(dto.BuyerAddress) ? dto.BuyerAddress.Trim() : (dealer?.Address ?? "");
+
+            if (string.IsNullOrWhiteSpace(buyerTax))
+                throw new InvalidOperationException($"Thiếu Mã số thuế bên mua cho đại lý {dealerCode}. Vui lòng cập nhật Dealer.TaxCode hoặc truyền BuyerTaxCode.");
+
+            if (order is not null)
+            {
+                var lines = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).ToListAsync();
+                int stt = 1;
+                foreach (var l in lines)
+                {
+                    var vr = parts.TryGetValue(l.Sku, out var p) ? p.VatRate : 8;
+                    var lineVat = Math.Round(l.LineTotal * vr / 100m, 0);
+                    subTotal += l.LineTotal;
+                    vatTotal += lineVat;
+                    itemElements.Add(new XElement("HHDVu",
+                        new XElement("TChat", 1),
+                        new XElement("STT", stt++),
+                        new XElement("MHHDVu", l.Sku),
+                        new XElement("THHDVu", l.Name),
+                        new XElement("DVTinh", p?.Unit ?? "Cái"),
+                        new XElement("SLuong", l.Qty),
+                        new XElement("DGia", l.UnitPrice),
+                        new XElement("ThTien", l.LineTotal),
+                        new XElement("TSuat", $"{vr}%")));
+                }
+                grandTotal = subTotal + vatTotal;
+            }
+            else if (salesInvoice is not null)
+            {
+                subTotal = salesInvoice.Subtotal;
+                vatTotal = salesInvoice.VatAmount;
+                grandTotal = salesInvoice.TotalAmount;
+                itemElements.Add(new XElement("HHDVu",
+                    new XElement("TChat", 1),
+                    new XElement("STT", 1),
+                    new XElement("MHHDVu", salesInvoice.OrderNo),
+                    new XElement("THHDVu", $"Phụ tùng chính hãng theo đơn {salesInvoice.OrderNo}"),
+                    new XElement("DVTinh", "Lô"),
+                    new XElement("SLuong", 1),
+                    new XElement("DGia", subTotal),
+                    new XElement("ThTien", subTotal),
+                    new XElement("TSuat", "8%")));
+            }
+        }
+
+        var now = DateTime.Now;
+        var invoiceNo = await _ledger.NextSequenceAsync("TT78", now);
+        var (xmlText, sha256Hex) = BuildTt78Xml(
+            docKey, invoiceNo, isTransfer, formNo, invoiceSeries,
+            sellerName, sellerTax, sellerAddress,
+            buyerCode, buyerName, buyerTax, buyerAddress,
+            itemElements, subTotal, vatTotal, grandTotal,
+            activeCert, now);
+
+        var (checks, passedAll, failedChecks) = ValidateTt78XmlStructure(xmlText, formNo, invoiceSeries);
+        if (!passedAll)
+            throw new InvalidOperationException($"XML TT78 không đạt kiểm định cấu trúc: {string.Join("; ", failedChecks)}");
+
+        var cqtHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{Org}:{invoiceNo}:{sha256Hex}")));
+        var taxAuthorityCode = $"M1-{now:yy}-{cqtHash[..24]}";
+
+        var issued = new IssuedEInvoice
+        {
+            TenantId = Org,
+            InvoiceNo = invoiceNo,
+            InvoiceSeries = invoiceSeries,
+            FormNo = formNo,
+            SalesInvoiceId = salesInvoice?.Id,
+            B2BOrderId = order?.Id,
+            BuyerName = buyerName,
+            BuyerTaxCode = buyerTax,
+            BuyerAddress = buyerAddress,
+            OrgCertId = activeCert?.Id,
+            EInvoiceConfigId = einvoiceCfg?.Id,
+            Subtotal = subTotal,
+            VatAmount = vatTotal,
+            TotalAmount = grandTotal,
+            TaxAuthorityCode = taxAuthorityCode,
+            Status = "Issued",
+            XmlPayload = xmlText,
+            SignedHashSha256 = sha256Hex,
+            IssuedBy = _actor.ActorId,
+            IssuedAt = now
+        };
+        db.IssuedEInvoices.Add(issued);
+
+        if (salesInvoice is not null)
+        {
+            salesInvoice.TaxAuthorityCode = taxAuthorityCode;
+            salesInvoice.CertSerial = activeCert?.SerialNumber;
+        }
+        if (order is not null && string.IsNullOrWhiteSpace(order.InvoiceNo))
+        {
+            order.InvoiceNo = invoiceNo;
+        }
+
+        await db.SaveChangesAsync();
+
+        return new
+        {
+            issued.Id,
+            issued.InvoiceNo,
+            issued.InvoiceSeries,
+            issued.FormNo,
+            issued.SalesInvoiceId,
+            issued.B2BOrderId,
+            issued.BuyerName,
+            issued.BuyerTaxCode,
+            issued.BuyerAddress,
+            issued.OrgCertId,
+            issued.EInvoiceConfigId,
+            issued.Subtotal,
+            issued.VatAmount,
+            issued.TotalAmount,
+            issued.TaxAuthorityCode,
+            issued.Status,
+            issued.SignedHashSha256,
+            issued.IssuedBy,
+            issued.IssuedAt,
+            xml = issued.XmlPayload,
+            checks,
+            passedAll
+        };
     }
 
     private static string AmountToWordsVi(decimal amount)

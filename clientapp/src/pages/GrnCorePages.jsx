@@ -1,8 +1,33 @@
 import React, { useEffect, useState } from 'react';
-import { api, exportCurrentTable, fmtDT, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, StatusBadge, usePagination } from '../components/UiComponents';
+import { api, exportCurrentTable, fmtMoney } from '../api';
+import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
 
-// ===== 1. NHẬP KHO GRN + IQC + PUTAWAY + 3-WAY MATCH =====
+const VI_STATUS = {
+  Receiving: ['Đang tiếp nhận tại cổng kho', 'warning'],
+  IQC_Inspecting: ['Đang kiểm tra chất lượng đầu vào', 'warning'],
+  PutawayPending: ['Chờ cất hàng lên kệ', 'info'],
+  Posted: ['Đã ghi sổ kho', 'primary'],
+  Matched3Way: ['Đã đối khớp 3 chiều', 'success'],
+  Matched: ['Khớp 3 chiều (≤ 0,5%)', 'success'],
+  DiscrepancyBlocked: ['Lệch hóa đơn (Đang khóa)', 'danger'],
+  Pending: ['Chờ đối khớp', 'secondary'],
+  PendingFromTech: ['Chờ kỹ thuật viên nộp xác cũ', 'warning'],
+  ReceivedAtCoreBin: ['Đã thu vào kệ xác cũ', 'info'],
+  InspectedForWarranty: ['Đã kiểm định bảo hành', 'primary'],
+  ReturnedToOem: ['Đã trả hãng sản xuất', 'success'],
+  Scrapped: ['Thanh lý phế liệu', 'secondary'],
+};
+
+function viStatusLabel(code) {
+  return VI_STATUS[code]?.[0] || code || '—';
+}
+
+function ViStatusBadge({ status }) {
+  const [label, cls] = VI_STATUS[status] || [status || '—', 'secondary'];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}
+
+// ===== 1. PHIẾU NHẬP KHO, KIỂM TRA CHẤT LƯỢNG ĐẦU VÀO & CẤT HÀNG LÊN KỆ =====
 export function GrnReceivingPage({ setSubbarActions, flash }) {
   const [items, setItems] = useState([]);
   const [pos, setPos] = useState([]);
@@ -43,13 +68,13 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Phiếu nhập kho GRN IQC',
-              ['Số GRN', 'Số PO', 'NCC', 'Kho', 'Giá trị đạt', 'Số HĐ VAT', 'Lệch 3-Way %', 'Đối khớp', 'Trạng thái'],
-              items.map((g) => [g.grnNo, g.poNo, g.supplierCode, g.warehouseCode, g.acceptedAmount, g.invoiceNo || '', g.variancePct, g.matchStatus, g.status])
+              'Phieu nhap kho va Kiem tra chat luong dau vao',
+              ['Số phiếu nhập', 'Đơn mua hàng', 'Nhà cung cấp', 'Kho nhận', 'Giá trị đạt', 'Số hóa đơn GTGT', 'Sai lệch 3 chiều (%)', 'Đối khớp', 'Trạng thái'],
+              items.map((g) => [g.grnNo, g.poNo, g.supplierCode, g.warehouseCode, g.acceptedAmount, g.invoiceNo || '', g.variancePct, viStatusLabel(g.matchStatus), viStatusLabel(g.status)])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel phiếu nhập kho
         </button>
         <button
           type="button"
@@ -57,16 +82,16 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'PHIẾU NHẬP KHO GRN · IQC & ĐỐI KHỚP 3 CHIỀU',
-              ['Số GRN', 'Số PO', 'NCC', 'Kho', 'Giá trị đạt', 'Đối khớp', 'Trạng thái'],
-              items.map((g) => [g.grnNo, g.poNo, g.supplierCode, g.warehouseCode, fmtMoney(g.acceptedAmount), g.matchStatus, g.status])
+              'PHIEU NHAP KHO - KIEM TRA CHAT LUONG DAU VAO & DOI KHOP 3 CHIEU',
+              ['Số phiếu nhập', 'Đơn mua hàng', 'Nhà cung cấp', 'Kho nhận', 'Giá trị đạt', 'Đối khớp', 'Trạng thái'],
+              items.map((g) => [g.grnNo, g.poNo, g.supplierCode, g.warehouseCode, fmtMoney(g.acceptedAmount), viStatusLabel(g.matchStatus), viStatusLabel(g.status)])
             )
           }
         >
-          In PDF bảng
+          In PDF phiếu nhập kho
         </button>
         <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          + Tiếp nhận GRN từ PO
+          + Tiếp nhận phiếu nhập kho từ đơn mua
         </button>
       </>
     );
@@ -84,7 +109,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
           acceptedQty: l.acceptedQty || l.orderedQty,
           rejectedQty: l.rejectedQty || 0,
           targetBinCode: l.targetBinCode || 'A1-01',
-          lotNo: l.lotNo || 'LOT-IQC',
+          lotNo: l.lotNo || 'LO-KTCL',
           iqcNote: l.iqcNote || '',
         };
       });
@@ -101,7 +126,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
     try {
       const res = await api('/api/v1/grn', { method: 'POST', body: { poNo: createPoNo, invoiceNo: createInvNo || null } });
       setCreateOpen(false);
-      flash(true, `Đã lập phiếu tiếp nhận ${res.grnNo} từ PO ${res.poNo}.`);
+      flash(true, `Đã lập phiếu nhập kho ${res.grnNo} từ đơn mua hàng ${res.poNo}.`);
       load();
       openDetail(res.grnNo);
     } catch (err) {
@@ -121,7 +146,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
         iqcNote: iqcInputs[l.sku]?.iqcNote || '',
       }));
       await api(`/api/v1/grn/${encodeURIComponent(selected.grnNo)}/iqc`, { method: 'POST', body: { lines } });
-      flash(true, `Đã chốt kết quả kiểm định IQC cho ${selected.grnNo}.`);
+      flash(true, `Đã chốt kết quả kiểm tra chất lượng đầu vào cho ${selected.grnNo}.`);
       await openDetail(selected.grnNo);
       load();
     } catch (e) {
@@ -133,7 +158,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
     if (!selected) return;
     try {
       await api(`/api/v1/grn/${encodeURIComponent(selected.grnNo)}/putaway`, { method: 'POST' });
-      flash(true, `Đã xếp kệ (Putaway), ghi Lô & cập nhật giá vốn MAC cho ${selected.grnNo}.`);
+      flash(true, `Đã cất hàng lên kệ, ghi số lô và cập nhật giá vốn bình quân gia quyền cho ${selected.grnNo}.`);
       await openDetail(selected.grnNo);
       load();
     } catch (e) {
@@ -148,7 +173,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
         method: 'POST',
         body: { invoiceNo: matchInvNo, invoiceAmount: Number(matchInvAmt || 0) },
       });
-      flash(r.matchStatus === 'Matched', `3-Way Match: ${r.matchStatus} (sai lệch ${r.variancePct}%).`);
+      flash(r.matchStatus === 'Matched', `Đối khớp 3 chiều: ${viStatusLabel(r.matchStatus)} (sai lệch ${r.variancePct}%).`);
       await openDetail(selected.grnNo);
       load();
     } catch (e) {
@@ -159,18 +184,18 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
   return (
     <>
       <div className="filter-bar">
-        <div className="f-item" style={{ maxWidth: 240 }}>
-          <label>Trạng thái GRN / IQC</label>
+        <div className="f-item" style={{ maxWidth: 260 }}>
+          <label>Trạng thái phiếu nhập kho</label>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">Tất cả</option>
-            <option value="IQC_Inspecting">IQC_Inspecting (Chờ kiểm IQC)</option>
-            <option value="PutawayPending">PutawayPending (Chờ xếp kệ)</option>
-            <option value="Posted">Posted (Đã nhập sổ)</option>
-            <option value="Matched3Way">Matched3Way (Đã đối khớp 3 chiều)</option>
+            <option value="IQC_Inspecting">Đang kiểm tra chất lượng đầu vào</option>
+            <option value="PutawayPending">Chờ cất hàng lên kệ</option>
+            <option value="Posted">Đã ghi sổ kho</option>
+            <option value="Matched3Way">Đã đối khớp 3 chiều</option>
           </select>
         </div>
         <div className="muted">
-          Quy trình: <b>Tiếp nhận PO → Kiểm định IQC (Tách hàng lỗi Quarantine Q1-01) → Putaway Bin/Lô &amp; MAC → Đối khớp 3 chiều (PO-GRN-HĐ)</b>.
+          Quy trình: <b>Tiếp nhận đơn mua → Kiểm tra chất lượng đầu vào (tách hàng lỗi về khu cách ly Q1-01) → Cất hàng lên kệ &amp; tính giá vốn bình quân → Đối khớp 3 chiều (Đơn mua – Phiếu nhập – Hóa đơn)</b>.
         </div>
       </div>
 
@@ -179,11 +204,11 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
           <table>
             <thead>
               <tr>
-                <th>Số GRN</th>
-                <th>Số PO / NCC</th>
+                <th>Số phiếu nhập kho</th>
+                <th>Đơn mua hàng / Nhà cung cấp</th>
                 <th>Kho nhận</th>
-                <th className="right">Giá trị đạt IQC</th>
-                <th>Hóa đơn VAT</th>
+                <th className="right">Giá trị đạt kiểm tra</th>
+                <th>Hóa đơn GTGT</th>
                 <th>Đối khớp 3 chiều</th>
                 <th>Trạng thái</th>
               </tr>
@@ -203,10 +228,10 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
                     <div className="muted tnum">{fmtMoney(g.invoiceAmount)}</div>
                   </td>
                   <td>
-                    <StatusBadge status={g.matchStatus} />
-                    <div className="muted tnum">Lệch: {g.variancePct}%</div>
+                    <ViStatusBadge status={g.matchStatus} />
+                    <div className="muted tnum">Sai lệch: {g.variancePct}%</div>
                   </td>
-                  <td><StatusBadge status={g.status} /></td>
+                  <td><ViStatusBadge status={g.status} /></td>
                 </tr>
               ))}
             </tbody>
@@ -217,36 +242,36 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
 
       {selected && (
         <Drawer
-          title={`Phiếu nhập & IQC ${selected.grnNo} (PO ${selected.poNo})`}
+          title={`Phiếu nhập kho & kiểm tra chất lượng ${selected.grnNo} (Đơn mua ${selected.poNo})`}
           onClose={() => setSelected(null)}
           footer={
             <>
               <button type="button" className="btn gray sm" onClick={() => setSelected(null)}>Đóng</button>
               {selected.status === 'IQC_Inspecting' && (
-                <button type="button" className="btn info sm" onClick={saveIqc}>1. Chốt IQC &amp; Phân Bin</button>
+                <button type="button" className="btn info sm" onClick={saveIqc}>1. Chốt kiểm tra chất lượng &amp; phân kệ</button>
               )}
               {(selected.status === 'IQC_Inspecting' || selected.status === 'PutawayPending') && (
-                <button type="button" className="btn success sm" onClick={postPutaway}>2. Putaway vào Kệ/Lô &amp; Tính MAC</button>
+                <button type="button" className="btn success sm" onClick={postPutaway}>2. Cất hàng lên kệ &amp; tính giá vốn bình quân</button>
               )}
             </>
           }
         >
           <div className="dl">
-            <div className="dl-item"><span className="k">PO / NCC</span><span className="v mono">{selected.poNo} · {selected.supplierCode}</span></div>
-            <div className="dl-item"><span className="k">Trạng thái</span><span className="v"><StatusBadge status={selected.status} /></span></div>
-            <div className="dl-item"><span className="k">Đối khớp 3 chiều</span><span className="v"><StatusBadge status={selected.matchStatus} /> ({selected.variancePct}%)</span></div>
-            <div className="dl-item"><span className="k">Giá trị đạt IQC</span><span className="v tnum"><b>{fmtMoney(selected.acceptedAmount)}</b></span></div>
+            <div className="dl-item"><span className="k">Đơn mua hàng / Nhà cung cấp</span><span className="v mono">{selected.poNo} · {selected.supplierCode}</span></div>
+            <div className="dl-item"><span className="k">Trạng thái</span><span className="v"><ViStatusBadge status={selected.status} /></span></div>
+            <div className="dl-item"><span className="k">Đối khớp 3 chiều</span><span className="v"><ViStatusBadge status={selected.matchStatus} /> ({selected.variancePct}%)</span></div>
+            <div className="dl-item"><span className="k">Giá trị đạt kiểm tra</span><span className="v tnum"><b>{fmtMoney(selected.acceptedAmount)}</b></span></div>
           </div>
 
           <div className="table-wrap" style={{ marginBottom: 14 }}>
             <table>
               <thead>
                 <tr>
-                  <th>SKU / Tên</th>
-                  <th className="right">SL Đặt</th>
-                  <th className="right">Đạt IQC</th>
-                  <th className="right">Lỗi (Q1-01)</th>
-                  <th>Kệ Putaway / Lô</th>
+                  <th>Mã phụ tùng / Tên</th>
+                  <th className="right">Số lượng đặt</th>
+                  <th className="right">Đạt chất lượng</th>
+                  <th className="right">Hàng lỗi (Khu cách ly)</th>
+                  <th>Vị trí kệ / Số lô</th>
                 </tr>
               </thead>
               <tbody>
@@ -283,18 +308,18 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
 
           {selected.status === 'Posted' && (
             <div className="card" style={{ background: '#f8fafc', marginBottom: 0 }}>
-              <div className="section-h">Đối khớp 3 chiều (PO ↔ GRN ↔ Hóa đơn NCC)</div>
+              <div className="section-h">Đối khớp 3 chiều (Đơn mua hàng ↔ Phiếu nhập kho ↔ Hóa đơn nhà cung cấp)</div>
               <div className="form-grid" style={{ marginBottom: 10 }}>
                 <div>
-                  <label>Số Hóa đơn VAT NCC</label>
+                  <label>Số hóa đơn GTGT nhà cung cấp</label>
                   <input value={matchInvNo} onChange={(e) => setMatchInvNo(e.target.value)} />
                 </div>
                 <div>
-                  <label>Tổng tiền trên Hóa đơn VAT (đ)</label>
+                  <label>Tổng tiền trên hóa đơn GTGT (đ)</label>
                   <input type="number" value={matchInvAmt} onChange={(e) => setMatchInvAmt(e.target.value)} />
                 </div>
               </div>
-              <button type="button" className="btn sm" onClick={run3WayMatch}>Chạy đối khớp 3 chiều (Ngưỡng ≤ 0.5%)</button>
+              <button type="button" className="btn sm" onClick={run3WayMatch}>Chạy đối khớp 3 chiều (Ngưỡng ≤ 0,5%)</button>
             </div>
           )}
         </Drawer>
@@ -302,19 +327,19 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
 
       {createOpen && (
         <Modal
-          title="Tiếp nhận Hàng cổng kho (Tạo GRN từ PO NCC)"
+          title="Tiếp nhận hàng cổng kho (Tạo phiếu nhập kho từ đơn mua)"
           small
           onClose={() => setCreateOpen(false)}
           footer={
             <>
               <button type="button" className="btn gray sm" onClick={() => setCreateOpen(false)}>Hủy</button>
-              <button type="submit" form="grnForm" className="btn sm">Tạo phiếu GRN</button>
+              <button type="submit" form="grnForm" className="btn sm">Tạo phiếu nhập kho</button>
             </>
           }
         >
           <form id="grnForm" onSubmit={submitCreate}>
             <div style={{ marginBottom: 10 }}>
-              <label>Chọn Đơn mua NCC (PO đang mở) *</label>
+              <label>Chọn đơn mua hàng đang mở *</label>
               <select value={createPoNo} onChange={(e) => setCreatePoNo(e.target.value)} required>
                 {pos.map((p) => (
                   <option key={p.poNo} value={p.poNo}>{p.poNo} — {p.supplierCode} ({fmtMoney(p.grandTotal)})</option>
@@ -322,7 +347,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
               </select>
             </div>
             <div>
-              <label>Số Hóa đơn / Phiếu giao NCC (tùy chọn)</label>
+              <label>Số hóa đơn / Phiếu giao nhà cung cấp (tùy chọn)</label>
               <input value={createInvNo} onChange={(e) => setCreateInvNo(e.target.value)} placeholder="VD: HD-NCC-260388" />
             </div>
           </form>
@@ -332,7 +357,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
   );
 }
 
-// ===== 2. THU HỒI XÁC CŨ & PHỤ TÙNG BẢO HÀNH (CORE RETURN) =====
+// ===== 2. THU HỒI XÁC PHỤ TÙNG CŨ & PHỤ TÙNG BẢO HÀNH =====
 export function CoreReturnsPage({ setSubbarActions, flash }) {
   const [items, setItems] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
@@ -366,13 +391,13 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Thu hoi xac cu Core Return',
-              ['Số Core', 'Phiếu RO', 'SKU', 'Tên phụ tùng', 'KTV', 'Kệ Core', 'SL', 'Giá trị xác', 'Claim BH', 'Trạng thái'],
-              items.map((c) => [c.coreNo, c.roNo, c.sku, c.partName, c.technicianName, c.coreBinCode, c.qty, c.coreValue, c.warrantyClaimNo || '', c.status])
+              'Thu hoi xac phu tung cu',
+              ['Số phiếu thu hồi', 'Phiếu sửa chữa', 'Mã phụ tùng', 'Tên phụ tùng', 'Kỹ thuật viên', 'Kệ xác cũ', 'Số lượng', 'Giá trị xác cũ', 'Hồ sơ bảo hành', 'Trạng thái'],
+              items.map((c) => [c.coreNo, c.roNo, c.sku, c.partName, c.technicianName, c.coreBinCode, c.qty, c.coreValue, c.warrantyClaimNo || '', viStatusLabel(c.status)])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel thu hồi xác cũ
         </button>
         <button
           type="button"
@@ -380,16 +405,16 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'THEO DOI THU HOI XAC PHU TUNG CU (CORE RETURN)',
-              ['Số Core', 'RO', 'SKU', 'KTV', 'Giá trị Core', 'Trạng thái'],
-              items.map((c) => [c.coreNo, c.roNo, c.sku, c.technicianName, fmtMoney(c.coreValue), c.status])
+              'THEO DOI THU HOI XAC PHU TUNG CU & BAO HANH',
+              ['Số phiếu thu hồi', 'Phiếu sửa chữa', 'Mã phụ tùng', 'Kỹ thuật viên', 'Giá trị xác cũ', 'Trạng thái'],
+              items.map((c) => [c.coreNo, c.roNo, c.sku, c.technicianName, fmtMoney(c.coreValue), viStatusLabel(c.status)])
             )
           }
         >
-          In PDF bảng
+          In PDF thu hồi xác cũ
         </button>
         <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          + Ghi nhận Phiếu thu Core
+          + Ghi nhận phiếu thu hồi xác cũ
         </button>
       </>
     );
@@ -412,7 +437,7 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
     try {
       await api('/api/v1/core-returns', { method: 'POST', body: { ...form, qty: Number(form.qty || 1) } });
       setCreateOpen(false);
-      flash(true, 'Đã tạo phiếu theo dõi thu hồi xác cũ (Core).');
+      flash(true, 'Đã tạo phiếu theo dõi thu hồi xác phụ tùng cũ.');
       load();
     } catch (err) {
       if (err.message !== 'AUTH_REQUIRED') flash(false, err.message);
@@ -422,18 +447,18 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
   return (
     <>
       <div className="filter-bar">
-        <div className="f-item" style={{ maxWidth: 250 }}>
+        <div className="f-item" style={{ maxWidth: 260 }}>
           <label>Trạng thái thu hồi xác cũ</label>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">Tất cả</option>
-            <option value="PendingFromTech">PendingFromTech (Chờ KTV nộp)</option>
-            <option value="ReceivedAtCoreBin">ReceivedAtCoreBin (Đã vào kệ Core)</option>
-            <option value="InspectedForWarranty">InspectedForWarranty (Đã kiểm định BH)</option>
-            <option value="ReturnedToOem">ReturnedToOem (Đã trả hãng OEM)</option>
+            <option value="PendingFromTech">Chờ kỹ thuật viên nộp xác cũ</option>
+            <option value="ReceivedAtCoreBin">Đã thu vào kệ xác cũ</option>
+            <option value="InspectedForWarranty">Đã kiểm định bảo hành</option>
+            <option value="ReturnedToOem">Đã trả hãng sản xuất</option>
           </select>
         </div>
         <div className="muted">
-          Bắt buộc thu hồi xác cũ đối với ắc quy AGM, Pin LiFePO4, cụm đèn LED trước khi quyết toán đóng RO.
+          Bắt buộc thu hồi xác phụ tùng cũ đối với ắc quy, pin xe điện, cụm đèn trước khi quyết toán đóng phiếu sửa chữa xưởng.
         </div>
       </div>
 
@@ -442,12 +467,12 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
           <table>
             <thead>
               <tr>
-                <th>Số Core</th>
-                <th>RO / Phiếu lĩnh</th>
-                <th>SKU / Tên phụ tùng</th>
-                <th>KTV phụ trách</th>
-                <th>Kệ Core / Claim BH</th>
-                <th className="right">SL / Giá trị xác</th>
+                <th>Số phiếu thu hồi</th>
+                <th>Phiếu sửa chữa / Phiếu lĩnh</th>
+                <th>Mã &amp; tên phụ tùng</th>
+                <th>Kỹ thuật viên phụ trách</th>
+                <th>Kệ xác cũ / Hồ sơ bảo hành</th>
+                <th className="right">Số lượng / Giá trị xác</th>
                 <th>Trạng thái</th>
                 <th className="right">Xử lý</th>
               </tr>
@@ -472,22 +497,22 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
                   <td className="right tnum">
                     {c.qty} · <b>{fmtMoney(c.coreValue)}</b>
                   </td>
-                  <td><StatusBadge status={c.status} /></td>
+                  <td><ViStatusBadge status={c.status} /></td>
                   <td className="right">
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
                       {c.status === 'PendingFromTech' && (
-                        <button type="button" className="btn xs info" onClick={() => transition(c.coreNo, 'receive', 'Đã thu xác cũ vào kệ Core')}>
+                        <button type="button" className="btn xs info" onClick={() => transition(c.coreNo, 'receive', 'Đã thu xác cũ vào kệ lưu giữ')}>
                           Thu vào kệ
                         </button>
                       )}
                       {c.status === 'ReceivedAtCoreBin' && (
-                        <button type="button" className="btn xs" onClick={() => transition(c.coreNo, 'inspect', 'Đã kiểm định đủ điều kiện BH')}>
-                          Kiểm định BH
+                        <button type="button" className="btn xs" onClick={() => transition(c.coreNo, 'inspect', 'Đã kiểm định đủ điều kiện bảo hành')}>
+                          Kiểm định bảo hành
                         </button>
                       )}
                       {(c.status === 'ReceivedAtCoreBin' || c.status === 'InspectedForWarranty') && (
-                        <button type="button" className="btn xs success" onClick={() => transition(c.coreNo, 'return-oem', 'Đã hoàn trả xác về hãng OEM')}>
-                          Trả OEM
+                        <button type="button" className="btn xs success" onClick={() => transition(c.coreNo, 'return-oem', 'Đã hoàn trả xác về hãng sản xuất')}>
+                          Trả về hãng
                         </button>
                       )}
                     </div>
@@ -502,29 +527,29 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
 
       {createOpen && (
         <Modal
-          title="Tạo Phiếu Thu hồi Xác cũ (Core Return)"
+          title="Tạo phiếu thu hồi xác phụ tùng cũ"
           small
           onClose={() => setCreateOpen(false)}
           footer={
             <>
               <button type="button" className="btn gray sm" onClick={() => setCreateOpen(false)}>Hủy</button>
-              <button type="submit" form="coreForm" className="btn sm">Lưu Phiếu Core</button>
+              <button type="submit" form="coreForm" className="btn sm">Lưu phiếu thu hồi</button>
             </>
           }
         >
           <form id="coreForm" onSubmit={submitNewCore}>
             <div className="form-grid">
-              <div><label>Số RO *</label><input value={form.roNo} onChange={(e) => setForm({ ...form, roNo: e.target.value.toUpperCase() })} required /></div>
-              <div><label>Số Phiếu lĩnh RO *</label><input value={form.reqNo} onChange={(e) => setForm({ ...form, reqNo: e.target.value.toUpperCase() })} required /></div>
+              <div><label>Số phiếu sửa chữa *</label><input value={form.roNo} onChange={(e) => setForm({ ...form, roNo: e.target.value.toUpperCase() })} required /></div>
+              <div><label>Số phiếu lĩnh xưởng *</label><input value={form.reqNo} onChange={(e) => setForm({ ...form, reqNo: e.target.value.toUpperCase() })} required /></div>
               <div>
-                <label>Phụ tùng bắt buộc Core *</label>
+                <label>Phụ tùng bắt buộc thu hồi xác *</label>
                 <select value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })}>
                   {parts.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name}</option>)}
                 </select>
               </div>
               <div><label>Kỹ thuật viên *</label><input value={form.technicianName} onChange={(e) => setForm({ ...form, technicianName: e.target.value })} required /></div>
               <div><label>Số lượng</label><input type="number" min="1" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} /></div>
-              <div><label>Mã kệ thu Core</label><input value={form.coreBinCode} onChange={(e) => setForm({ ...form, coreBinCode: e.target.value.toUpperCase() })} /></div>
+              <div><label>Mã kệ thu hồi xác cũ</label><input value={form.coreBinCode} onChange={(e) => setForm({ ...form, coreBinCode: e.target.value.toUpperCase() })} /></div>
             </div>
           </form>
         </Modal>

@@ -1,8 +1,44 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtDT, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, StatusBadge, usePagination } from '../components/UiComponents';
+import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
 
-// ===== 1. LĨNH PHỤ TÙNG XƯỞNG RO (Requested -> Reserved -> Issued -> ReturnedUnused) =====
+const VI_STATUS = {
+  Requested: ['Yêu cầu mới', 'warning'],
+  Reserved: ['Đã giữ tồn', 'info'],
+  Issued: ['Đã xuất xưởng', 'success'],
+  ReturnedUnused: ['Đã trả lại thừa', 'primary'],
+  Cancelled: ['Đã hủy', 'danger'],
+  Draft: ['Bản nháp', 'secondary'],
+  InTransit: ['Đang vận chuyển', 'info'],
+  Received: ['Đã nhận đủ', 'success'],
+  Discrepancy: ['Nhận có sai lệch', 'danger'],
+  Scheduled: ['Đã lên lịch kiểm kê', 'secondary'],
+  Counting: ['Đang đếm mù', 'warning'],
+  Submitted: ['Chờ duyệt chênh lệch', 'info'],
+  Approved: ['Đã duyệt', 'success'],
+  Rejected: ['Yêu cầu đếm lại', 'danger'],
+};
+
+const VI_PRIORITY = {
+  VOR: 'Khẩn cấp xe nằm xưởng',
+  PM: 'Bảo dưỡng định kỳ',
+  Normal: 'Bình thường',
+};
+
+function viStatusLabel(code) {
+  return VI_STATUS[code]?.[0] || code || '—';
+}
+
+function viPriorityLabel(code) {
+  return VI_PRIORITY[code] || code || '—';
+}
+
+function ViStatusBadge({ status }) {
+  const [label, cls] = VI_STATUS[status] || [status || '—', 'secondary'];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}
+
+// ===== 1. LĨNH PHỤ TÙNG THEO PHIẾU SỬA CHỮA XƯỞNG =====
 export function WorkshopReqPage({ setSubbarActions, flash }) {
   const [items, setItems] = useState([]);
   const [parts, setParts] = useState([]);
@@ -51,13 +87,13 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Phiếu lĩnh phụ tùng Xưởng RO',
-              ['Số phiếu', 'Số RO', 'Biển số', 'Dòng xe', 'CVDV', 'KTV', 'Ưu tiên', 'Trạng thái', 'Giá vốn', 'Giá bán'],
-              items.map((w) => [w.reqNo, w.roNo, w.licensePlate || '', w.vehicleModel || '', w.advisorName, w.technicianName, w.priority, w.status, w.totalCost, w.totalSell])
+              'Phieu linh phu tung Xuong sua chua',
+              ['Số phiếu lĩnh', 'Phiếu sửa chữa', 'Biển số', 'Dòng xe', 'Cố vấn dịch vụ', 'Kỹ thuật viên', 'Mức ưu tiên', 'Trạng thái', 'Giá vốn', 'Giá bán'],
+              items.map((w) => [w.reqNo, w.roNo, w.licensePlate || '', w.vehicleModel || '', w.advisorName, w.technicianName, viPriorityLabel(w.priority), viStatusLabel(w.status), w.totalCost, w.totalSell])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel phiếu lĩnh xưởng
         </button>
         <button
           type="button"
@@ -65,16 +101,16 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'PHIẾU LĨNH PHỤ TÙNG XƯỞNG DỊCH VỤ (RO)',
-              ['Số phiếu', 'RO', 'Biển số', 'KTV', 'Ưu tiên', 'Trạng thái', 'Giá trị bán'],
-              items.map((w) => [w.reqNo, w.roNo, w.licensePlate || '—', w.technicianName, w.priority, w.status, fmtMoney(w.totalSell)])
+              'PHIEU LINH PHU TUNG XUONG DICH VU',
+              ['Số phiếu lĩnh', 'Phiếu sửa chữa', 'Biển số', 'Kỹ thuật viên', 'Mức ưu tiên', 'Trạng thái', 'Giá trị bán'],
+              items.map((w) => [w.reqNo, w.roNo, w.licensePlate || '—', w.technicianName, viPriorityLabel(w.priority), viStatusLabel(w.status), fmtMoney(w.totalSell)])
             )
           }
         >
-          In PDF bảng
+          In PDF phiếu lĩnh xưởng
         </button>
         <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          + Tạo Phiếu lĩnh RO
+          + Tạo phiếu lĩnh xưởng
         </button>
       </>
     );
@@ -120,9 +156,9 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
       }));
       await api(`/api/v1/workshop-reqs/${encodeURIComponent(selected.reqNo)}/return-unused`, {
         method: 'POST',
-        body: { lines, note: 'Hoàn trả phụ tùng thừa / cập nhật xác Core' },
+        body: { lines, note: 'Hoàn trả phụ tùng thừa và cập nhật thu hồi xác cũ' },
       });
-      flash(true, `Đã cập nhật hoàn trả phụ tùng / xác Core cho ${selected.reqNo}.`);
+      flash(true, `Đã cập nhật hoàn trả phụ tùng và thu hồi xác cũ cho ${selected.reqNo}.`);
       await openDetail(selected.reqNo);
       load();
     } catch (e) {
@@ -141,7 +177,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
         },
       });
       setCreateOpen(false);
-      flash(true, 'Đã tạo phiếu yêu cầu phụ tùng Xưởng (Requested).');
+      flash(true, 'Đã tạo phiếu yêu cầu lĩnh phụ tùng xưởng mới.');
       load();
     } catch (err) {
       if (err.message !== 'AUTH_REQUIRED') flash(false, err.message);
@@ -152,18 +188,18 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
     <>
       <div className="filter-bar">
         <div className="f-item">
-          <label>Tìm Số phiếu / RO / Biển số / KTV</label>
+          <label>Tìm số phiếu / Phiếu sửa chữa / Biển số / Kỹ thuật viên</label>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="VD: RO2603, 30K-451..." />
         </div>
-        <div className="f-item" style={{ maxWidth: 220 }}>
-          <label>Trạng thái Pick-to-RO</label>
+        <div className="f-item" style={{ maxWidth: 230 }}>
+          <label>Trạng thái lĩnh phụ tùng xưởng</label>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">Tất cả</option>
-            <option value="Requested">Requested (Yêu cầu mới)</option>
-            <option value="Reserved">Reserved (Đã giữ tồn)</option>
-            <option value="Issued">Issued (Đã xuất KTV)</option>
-            <option value="ReturnedUnused">ReturnedUnused (Trả thừa)</option>
-            <option value="Cancelled">Cancelled (Đã hủy)</option>
+            <option value="Requested">Yêu cầu mới</option>
+            <option value="Reserved">Đã giữ tồn</option>
+            <option value="Issued">Đã xuất xưởng</option>
+            <option value="ReturnedUnused">Đã trả lại thừa</option>
+            <option value="Cancelled">Đã hủy</option>
           </select>
         </div>
         <button type="button" className="btn sm" onClick={load}>
@@ -176,12 +212,12 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
           <table>
             <thead>
               <tr>
-                <th>Số phiếu / RO</th>
+                <th>Số phiếu / Phiếu sửa chữa</th>
                 <th>Xe / Biển số</th>
-                <th>CVDV / Kỹ thuật viên</th>
-                <th>Ưu tiên</th>
-                <th className="right">Giá vốn / Bán</th>
-                <th>Xác cũ (Core)</th>
+                <th>Cố vấn dịch vụ / Kỹ thuật viên</th>
+                <th>Mức ưu tiên</th>
+                <th className="right">Giá vốn / Giá bán</th>
+                <th>Xác phụ tùng cũ</th>
                 <th>Trạng thái</th>
               </tr>
             </thead>
@@ -198,20 +234,20 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
                   </td>
                   <td>
                     {w.advisorName}
-                    <div className="muted">KTV: {w.technicianName}</div>
+                    <div className="muted">Kỹ thuật viên: {w.technicianName}</div>
                   </td>
                   <td>
-                    <span className={`badge ${w.priority === 'VOR' ? 'danger' : 'info'}`}>{w.priority}</span>
+                    <span className={`badge ${w.priority === 'VOR' ? 'danger' : 'info'}`}>{viPriorityLabel(w.priority)}</span>
                   </td>
                   <td className="right tnum">
                     {fmtMoney(w.totalCost)}
                     <div className="muted">{fmtMoney(w.totalSell)}</div>
                   </td>
                   <td>
-                    {w.corePendingCount > 0 ? <span className="badge warning">Nợ {w.corePendingCount} xác</span> : <span className="muted">—</span>}
+                    {w.corePendingCount > 0 ? <span className="badge warning">Nợ {w.corePendingCount} xác cũ</span> : <span className="muted">—</span>}
                   </td>
                   <td>
-                    <StatusBadge status={w.status} />
+                    <ViStatusBadge status={w.status} />
                   </td>
                 </tr>
               ))}
@@ -223,7 +259,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
 
       {selected && (
         <Drawer
-          title={`Phiếu lĩnh RO ${selected.reqNo} (${selected.roNo})`}
+          title={`Phiếu lĩnh phụ tùng xưởng ${selected.reqNo} (${selected.roNo})`}
           onClose={() => setSelected(null)}
           footer={
             <>
@@ -232,11 +268,11 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
               </button>
               {selected.status === 'Requested' && (
                 <>
-                  <button type="button" className="btn info sm" onClick={() => act(selected.reqNo, 'reserve', 'Đã giữ tồn tại kệ cho RO.')}>
-                    1. Giữ tồn (Reserve)
+                  <button type="button" className="btn info sm" onClick={() => act(selected.reqNo, 'reserve', 'Đã giữ tồn tại kệ cho phiếu sửa chữa.')}>
+                    1. Giữ tồn tại kệ
                   </button>
                   <button type="button" className="btn success sm" onClick={() => act(selected.reqNo, 'issue', 'Đã xuất kho cho kỹ thuật viên.')}>
-                    Xuất ngay (Issue)
+                    Xuất ngay cho xưởng
                   </button>
                   <button type="button" className="btn danger sm" onClick={() => act(selected.reqNo, 'cancel', 'Đã hủy phiếu lĩnh.')}>
                     Hủy phiếu
@@ -246,16 +282,16 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
               {selected.status === 'Reserved' && (
                 <>
                   <button type="button" className="btn success sm" onClick={() => act(selected.reqNo, 'issue', 'Đã xuất kho cho kỹ thuật viên.')}>
-                    2. Xuất kho KTV (Issue)
+                    2. Xuất kho cho kỹ thuật viên
                   </button>
-                  <button type="button" className="btn danger sm" onClick={() => act(selected.reqNo, 'cancel', 'Đã hủy giữ chỗ & hoàn khả dụng.')}>
+                  <button type="button" className="btn danger sm" onClick={() => act(selected.reqNo, 'cancel', 'Đã hủy giữ chỗ và hoàn khả dụng.')}>
                     Hủy giữ chỗ
                   </button>
                 </>
               )}
               {(selected.status === 'Issued' || selected.status === 'ReturnedUnused') && (
                 <button type="button" className="btn warning sm" onClick={submitReturn}>
-                  3. Xác nhận Hoàn trả thừa / Thu Core
+                  3. Xác nhận hoàn trả thừa &amp; thu xác cũ
                 </button>
               )}
             </>
@@ -263,13 +299,13 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
         >
           <div className="dl">
             <div className="dl-item">
-              <span className="k">Lệnh sửa chữa / Xe</span>
+              <span className="k">Phiếu sửa chữa / Xe</span>
               <span className="v">
                 <b>{selected.roNo}</b> · {selected.licensePlate || '—'}
               </span>
             </div>
             <div className="dl-item">
-              <span className="k">Kỹ thuật viên / CVDV</span>
+              <span className="k">Kỹ thuật viên / Cố vấn dịch vụ</span>
               <span className="v">
                 {selected.technicianName} / {selected.advisorName}
               </span>
@@ -277,7 +313,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
             <div className="dl-item">
               <span className="k">Trạng thái</span>
               <span className="v">
-                <StatusBadge status={selected.status} />
+                <ViStatusBadge status={selected.status} />
               </span>
             </div>
             <div className="dl-item">
@@ -286,20 +322,20 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
             </div>
           </div>
 
-          <div className="section-h">Danh mục phụ tùng Pick-to-RO</div>
+          <div className="section-h">Danh mục phụ tùng lĩnh theo phiếu sửa chữa</div>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>SKU / Kệ</th>
+                  <th>Mã phụ tùng / Vị trí kệ</th>
                   <th className="right">Yêu cầu</th>
-                  <th className="right">Giữ</th>
+                  <th className="right">Giữ tồn</th>
                   <th className="right">Đã xuất</th>
                   <th className="right">Đã trả</th>
                   {(selected.status === 'Issued' || selected.status === 'ReturnedUnused') && (
                     <>
                       <th className="right">Trả thừa</th>
-                      <th>Thu Core</th>
+                      <th>Thu xác cũ</th>
                     </>
                   )}
                 </tr>
@@ -358,7 +394,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
 
       {createOpen && (
         <Modal
-          title="Tạo Phiếu lĩnh phụ tùng Xưởng (Pick-to-RO)"
+          title="Tạo phiếu lĩnh phụ tùng theo phiếu sửa chữa xưởng"
           onClose={() => setCreateOpen(false)}
           footer={
             <>
@@ -374,7 +410,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
           <form id="wrForm" onSubmit={submitCreate}>
             <div className="form-grid" style={{ marginBottom: 12 }}>
               <div>
-                <label>Số Lệnh sửa chữa (RO) *</label>
+                <label>Số phiếu sửa chữa xưởng *</label>
                 <input value={form.roNo} onChange={(e) => setForm({ ...form, roNo: e.target.value.toUpperCase() })} required />
               </div>
               <div>
@@ -386,7 +422,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
                 <input value={form.vehicleModel} onChange={(e) => setForm({ ...form, vehicleModel: e.target.value })} />
               </div>
               <div>
-                <label>Số khung (VIN)</label>
+                <label>Số khung xe</label>
                 <input value={form.vin} onChange={(e) => setForm({ ...form, vin: e.target.value.toUpperCase() })} />
               </div>
               <div>
@@ -400,8 +436,8 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
               <div>
                 <label>Mức ưu tiên</label>
                 <select value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
-                  <option value="VOR">VOR (Xe nằm cầu - Khẩn)</option>
-                  <option value="PM">PM (Bảo dưỡng định kỳ)</option>
+                  <option value="VOR">Đơn khẩn cấp xe nằm xưởng</option>
+                  <option value="PM">Bảo dưỡng định kỳ</option>
                   <option value="Normal">Bình thường</option>
                 </select>
               </div>
@@ -460,7 +496,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
   );
 }
 
-// ===== 2. ĐIỀU CHUYỂN LIÊN KHO (Draft -> InTransit -> Received / Discrepancy) =====
+// ===== 2. ĐIỀU CHUYỂN LIÊN KHO =====
 export function TransfersPage({ setSubbarActions, flash }) {
   const [items, setItems] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -508,13 +544,13 @@ export function TransfersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Điều chuyển liên kho',
-              ['Số phiếu', 'Từ kho', 'Đến kho', 'Nhà xe', 'Mã vận đơn', 'SL gửi', 'SL nhận', 'Giá trị', 'Trạng thái'],
-              items.map((t) => [t.transferNo, t.fromWarehouseCode, t.toWarehouseCode, t.carrierName || '', t.trackingNo || '', t.sentQty, t.receivedQty, t.totalValue, t.status])
+              'Lenh dieu chuyen lien kho',
+              ['Số phiếu', 'Từ kho', 'Đến kho', 'Đơn vị vận chuyển', 'Mã vận đơn', 'Số lượng gửi', 'Số lượng nhận', 'Giá trị vốn', 'Trạng thái'],
+              items.map((t) => [t.transferNo, t.fromWarehouseCode, t.toWarehouseCode, t.carrierName || '', t.trackingNo || '', t.sentQty, t.receivedQty, t.totalValue, viStatusLabel(t.status)])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel điều chuyển
         </button>
         <button
           type="button"
@@ -522,16 +558,16 @@ export function TransfersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'LỆNH ĐIỀU CHUYỂN KHO NỘI BỘ',
-              ['Số phiếu', 'Từ kho', 'Đến kho', 'Vận chuyển', 'Gửi/Nhận', 'Giá trị', 'Trạng thái'],
-              items.map((t) => [t.transferNo, t.fromWarehouseCode, t.toWarehouseCode, t.carrierName || '—', `${t.sentQty}/${t.receivedQty}`, fmtMoney(t.totalValue), t.status])
+              'LENH DIEU CHUYEN KHO NOI BO',
+              ['Số phiếu', 'Từ kho', 'Đến kho', 'Vận chuyển', 'Gửi / Nhận', 'Giá trị vốn', 'Trạng thái'],
+              items.map((t) => [t.transferNo, t.fromWarehouseCode, t.toWarehouseCode, t.carrierName || '—', `${t.sentQty}/${t.receivedQty}`, fmtMoney(t.totalValue), viStatusLabel(t.status)])
             )
           }
         >
-          In PDF bảng
+          In PDF điều chuyển
         </button>
         <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          + Tạo Lệnh điều chuyển
+          + Tạo lệnh điều chuyển
         </button>
       </>
     );
@@ -566,7 +602,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
   async function dispatch(trNo) {
     try {
       await api(`/api/v1/transfers/${encodeURIComponent(trNo)}/dispatch`, { method: 'POST' });
-      flash(true, `Đã xuất kho nguồn sang trạng thái Đang vận chuyển (InTransit) cho ${trNo}.`);
+      flash(true, `Đã xuất kho nguồn sang trạng thái đang vận chuyển cho ${trNo}.`);
       await openDetail(trNo);
       load();
     } catch (e) {
@@ -585,7 +621,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
         method: 'POST',
         body: { lines, discrepancyNote: discNote || null },
       });
-      flash(true, `Đã kiểm nhận ${trNo} — trạng thái: ${res.status}.`);
+      flash(true, `Đã kiểm nhận ${trNo} — trạng thái: ${viStatusLabel(res.status)}.`);
       await openDetail(trNo);
       load();
     } catch (e) {
@@ -601,7 +637,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
         body: { ...form, lines: form.lines.map((l) => ({ sku: l.sku, qty: Number(l.qty || 1) })) },
       });
       setCreateOpen(false);
-      flash(true, 'Đã tạo lệnh điều chuyển (Draft).');
+      flash(true, 'Đã tạo lệnh điều chuyển ở trạng thái bản nháp.');
       load();
     } catch (err) {
       if (err.message !== 'AUTH_REQUIRED') flash(false, err.message);
@@ -615,15 +651,15 @@ export function TransfersPage({ setSubbarActions, flash }) {
           <label>Trạng thái điều chuyển</label>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">Tất cả</option>
-            <option value="Draft">Draft (Nháp)</option>
-            <option value="InTransit">InTransit (Đang đi đường)</option>
-            <option value="Received">Received (Đã nhận đủ)</option>
-            <option value="Discrepancy">Discrepancy (Có sai lệch)</option>
-            <option value="Cancelled">Cancelled (Đã hủy)</option>
+            <option value="Draft">Bản nháp</option>
+            <option value="InTransit">Đang vận chuyển</option>
+            <option value="Received">Đã nhận đủ</option>
+            <option value="Discrepancy">Nhận có sai lệch</option>
+            <option value="Cancelled">Đã hủy</option>
           </select>
         </div>
         <div className="muted">
-          Luồng: <b>Draft → InTransit (xuất kho nguồn) → Received / Discrepancy (nhập kho đích)</b>.
+          Quy trình: <b>Bản nháp → Đang vận chuyển (xuất kho nguồn) → Đã nhận đủ / Có sai lệch (nhập kho đích)</b>.
         </div>
       </div>
 
@@ -632,10 +668,10 @@ export function TransfersPage({ setSubbarActions, flash }) {
           <table>
             <thead>
               <tr>
-                <th>Số Phiếu</th>
-                <th>Tuyến Kho (Nguồn → Đích)</th>
+                <th>Số phiếu</th>
+                <th>Tuyến kho (Nguồn → Đích)</th>
                 <th>Đơn vị vận chuyển</th>
-                <th className="right">SL Gửi / Nhận</th>
+                <th className="right">Số lượng gửi / nhận</th>
                 <th className="right">Giá trị vốn</th>
                 <th>Ngày tạo</th>
                 <th>Trạng thái</th>
@@ -660,7 +696,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
                   <td className="right tnum">{fmtMoney(t.totalValue)}</td>
                   <td className="mono">{fmtDT(t.createdAt)}</td>
                   <td>
-                    <StatusBadge status={t.status} />
+                    <ViStatusBadge status={t.status} />
                   </td>
                 </tr>
               ))}
@@ -680,16 +716,16 @@ export function TransfersPage({ setSubbarActions, flash }) {
                 Đóng
               </button>
               <button type="button" className="btn ghost sm" onClick={() => openPxkXml(selected.transferNo)}>
-                Xem XML PXK-KVCNB (03/XKNB)
+                Xem phiếu xuất kho vận chuyển nội bộ XML
               </button>
               {selected.status === 'Draft' && (
                 <button type="button" className="btn info sm" onClick={() => dispatch(selected.transferNo)}>
-                  1. Xuất kho đi đường (InTransit)
+                  1. Xuất kho đang vận chuyển
                 </button>
               )}
               {selected.status === 'InTransit' && (
                 <button type="button" className="btn success sm" onClick={() => receive(selected.transferNo)}>
-                  2. Xác nhận Kho đích nhận hàng
+                  2. Xác nhận kho đích đã nhận hàng
                 </button>
               )}
             </>
@@ -705,7 +741,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
             <div className="dl-item">
               <span className="k">Trạng thái</span>
               <span className="v">
-                <StatusBadge status={selected.status} />
+                <ViStatusBadge status={selected.status} />
               </span>
             </div>
             <div className="dl-item">
@@ -729,10 +765,10 @@ export function TransfersPage({ setSubbarActions, flash }) {
             <table>
               <thead>
                 <tr>
-                  <th>SKU / Tên</th>
-                  <th className="right">SL Gửi</th>
+                  <th>Mã phụ tùng / Tên</th>
+                  <th className="right">Số lượng gửi</th>
                   <th className="right">Đã nhận</th>
-                  <th className="right">Hỏng/Thiếu</th>
+                  <th className="right">Hỏng / Thiếu</th>
                 </tr>
               </thead>
               <tbody>
@@ -788,7 +824,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
           </div>
           {selected.status === 'InTransit' && (
             <div style={{ marginTop: 12 }}>
-              <label>Ghi chú biên bản nhận hàng (nếu thiếu/hỏng)</label>
+              <label>Ghi chú biên bản nhận hàng (nếu thiếu hoặc hỏng)</label>
               <input value={discNote} onChange={(e) => setDiscNote(e.target.value)} placeholder="VD: Đủ 100% nguyên đai nguyên kiện..." />
             </div>
           )}
@@ -797,7 +833,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
 
       {createOpen && (
         <Modal
-          title="Tạo Lệnh điều chuyển Liên kho"
+          title="Tạo lệnh điều chuyển liên kho"
           onClose={() => setCreateOpen(false)}
           footer={
             <>
@@ -805,7 +841,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
                 Hủy
               </button>
               <button type="submit" form="trForm" className="btn sm">
-                Tạo Lệnh điều chuyển
+                Tạo lệnh điều chuyển
               </button>
             </>
           }
@@ -884,10 +920,10 @@ export function TransfersPage({ setSubbarActions, flash }) {
       )}
 
       {xmlPreview && (
-        <Modal title={`Phiếu xuất kho kiêm Vận chuyển Nội bộ (03/XKNB) — ${xmlPreview.docNo}`} onClose={() => setXmlPreview(null)}>
+        <Modal title={`Phiếu xuất kho kiêm vận chuyển nội bộ (03/XKNB) — ${xmlPreview.docNo}`} onClose={() => setXmlPreview(null)}>
           <div className="row" style={{ marginBottom: 10 }}>
             <span className="badge primary">Mẫu số: {xmlPreview.mauSo}</span>
-            <span className="badge success">{xmlPreview.passedAll ? 'Đạt chuẩn TT78' : 'Cảnh báo'}</span>
+            <span className="badge success">{xmlPreview.passedAll ? 'Đạt chuẩn Thông tư 78' : 'Cảnh báo'}</span>
           </div>
           <pre style={{ maxHeight: 320, overflow: 'auto', padding: 10, background: '#0f172a', color: '#e2e8f0', borderRadius: 8, fontSize: 11.5 }}>{xmlPreview.xml}</pre>
         </Modal>
@@ -896,7 +932,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
   );
 }
 
-// ===== 3. KIỂM KÊ CHU KỲ & DUYỆT HAO HỤT (CYCLE COUNT) =====
+// ===== 3. KIỂM KÊ CHU KỲ & DUYỆT HAO HỤT =====
 export function CycleCountPage({ setSubbarActions, flash }) {
   const [items, setItems] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -930,12 +966,12 @@ export function CycleCountPage({ setSubbarActions, flash }) {
             exportCurrentTable(
               'xlsx',
               'Kiem ke chu ky va Hao hut',
-              ['Số phiếu', 'Kho', 'Nhóm ABC', 'Đếm mù', 'Chênh lệch SL', 'Giá trị chênh lệch', 'Trạng thái'],
-              items.map((c) => [c.countNo, c.warehouseCode, c.abcScope, c.blindCount ? 'Có' : 'Không', c.totalVarianceQty, c.totalVarianceValue, c.status])
+              ['Số phiếu', 'Kho', 'Nhóm ABC', 'Đếm mù', 'Chênh lệch tồn thực tế', 'Giá trị chênh lệch', 'Trạng thái'],
+              items.map((c) => [c.countNo, c.warehouseCode, c.abcScope, c.blindCount ? 'Có' : 'Không', c.totalVarianceQty, c.totalVarianceValue, viStatusLabel(c.status)])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel kiểm kê
         </button>
         <button
           type="button"
@@ -944,15 +980,15 @@ export function CycleCountPage({ setSubbarActions, flash }) {
             exportCurrentTable(
               'pdf',
               'BIEN BAN KIEM KE CHU KY & HAO HUT',
-              ['Số phiếu', 'Kho', 'ABC', 'Chênh SL', 'Giá trị lệch', 'Trạng thái'],
-              items.map((c) => [c.countNo, c.warehouseCode, c.abcScope, c.totalVarianceQty, fmtMoney(c.totalVarianceValue), c.status])
+              ['Số phiếu', 'Kho', 'Nhóm ABC', 'Chênh lệch SL', 'Giá trị lệch', 'Trạng thái'],
+              items.map((c) => [c.countNo, c.warehouseCode, c.abcScope, c.totalVarianceQty, fmtMoney(c.totalVarianceValue), viStatusLabel(c.status)])
             )
           }
         >
-          In PDF bảng
+          In PDF kiểm kê
         </button>
         <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          + Tạo Đợt kiểm kê
+          + Tạo đợt kiểm kê
         </button>
       </>
     );
@@ -992,7 +1028,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
   async function startCount(countNo) {
     try {
       await api(`/api/v1/cycle-counts/${encodeURIComponent(countNo)}/start`, { method: 'POST' });
-      flash(true, `Đã mở phiên đếm mù cho ${countNo}.`);
+      flash(true, `Đã mở phiên đếm mù và khóa kệ kiểm kê cho ${countNo}.`);
       await openDetail(countNo);
       load();
     } catch (e) {
@@ -1025,7 +1061,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
         method: 'POST',
         body: { approve: approveFlag, approvedBy: 'Kế toán trưởng' },
       });
-      flash(true, approveFlag ? `Đã duyệt chênh lệch & cập nhật sổ kho cho ${selected.countNo}.` : `Đã từ chối, yêu cầu đếm lại ${selected.countNo}.`);
+      flash(true, approveFlag ? `Đã duyệt chênh lệch và cập nhật sổ kho cho ${selected.countNo}.` : `Đã từ chối, yêu cầu đếm lại ${selected.countNo}.`);
       await openDetail(selected.countNo);
       load();
     } catch (e) {
@@ -1040,12 +1076,12 @@ export function CycleCountPage({ setSubbarActions, flash }) {
           <table>
             <thead>
               <tr>
-                <th>Số Phiếu</th>
-                <th>Kho / Phạm vi ABC</th>
-                <th>Chế độ</th>
-                <th className="right">Số dòng SKU</th>
-                <th className="right">Chênh lệch SL</th>
-                <th className="right">Giá trị hao hụt/dư</th>
+                <th>Số phiếu</th>
+                <th>Kho / Phạm vi nhóm ABC</th>
+                <th>Chế độ kiểm đếm</th>
+                <th className="right">Số dòng phụ tùng</th>
+                <th className="right">Chênh lệch tồn thực tế</th>
+                <th className="right">Giá trị hao hụt / dư</th>
                 <th>Ngày tạo</th>
                 <th>Trạng thái</th>
               </tr>
@@ -1057,9 +1093,9 @@ export function CycleCountPage({ setSubbarActions, flash }) {
                     <b>{c.countNo}</b>
                   </td>
                   <td>
-                    <b className="mono">{c.warehouseCode}</b> · Nhóm <b>{c.abcScope}</b>
+                    <b className="mono">{c.warehouseCode}</b> · Nhóm <b>{c.abcScope === 'All' ? 'Tất cả' : c.abcScope}</b>
                   </td>
-                  <td>{c.blindCount ? <span className="badge info">Blind Count</span> : <span className="badge secondary">Thường</span>}</td>
+                  <td>{c.blindCount ? <span className="badge info">Đếm mù</span> : <span className="badge secondary">Kiểm đếm thường</span>}</td>
                   <td className="right tnum">{c.lineCount}</td>
                   <td className="right tnum">
                     <b style={{ color: c.totalVarianceQty < 0 ? 'var(--err)' : c.totalVarianceQty > 0 ? 'var(--ok)' : 'inherit' }}>
@@ -1069,7 +1105,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
                   <td className="right tnum">{fmtMoney(c.totalVarianceValue)}</td>
                   <td className="mono">{fmtDT(c.createdAt)}</td>
                   <td>
-                    <StatusBadge status={c.status} />
+                    <ViStatusBadge status={c.status} />
                   </td>
                 </tr>
               ))}
@@ -1090,12 +1126,12 @@ export function CycleCountPage({ setSubbarActions, flash }) {
               </button>
               {selected.status === 'Scheduled' && (
                 <button type="button" className="btn info sm" onClick={() => startCount(selected.countNo)}>
-                  1. Bắt đầu đếm mù (Start)
+                  1. Bắt đầu đếm mù
                 </button>
               )}
               {(selected.status === 'Scheduled' || selected.status === 'Counting' || selected.status === 'Rejected') && (
                 <button type="button" className="btn sm" onClick={submitCounts}>
-                  2. Nộp kết quả kiểm đếm (Submit)
+                  2. Nộp kết quả kiểm đếm
                 </button>
               )}
               {selected.status === 'Submitted' && (
@@ -1104,7 +1140,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
                     Yêu cầu đếm lại
                   </button>
                   <button type="button" className="btn success sm" onClick={() => approve(true)}>
-                    3. Duyệt hao hụt &amp; Chốt sổ kho
+                    3. Duyệt hao hụt &amp; chốt sổ kho
                   </button>
                 </>
               )}
@@ -1115,19 +1151,19 @@ export function CycleCountPage({ setSubbarActions, flash }) {
             <div className="dl-item">
               <span className="k">Trạng thái</span>
               <span className="v">
-                <StatusBadge status={selected.status} />
+                <ViStatusBadge status={selected.status} />
               </span>
             </div>
             <div className="dl-item">
-              <span className="k">Phạm vi / Đếm mù</span>
+              <span className="k">Phạm vi / Chế độ đếm</span>
               <span className="v">
-                Nhóm {selected.abcScope} · {selected.blindCount ? 'Ẩn tồn sổ sách' : 'Hiện tồn sổ sách'}
+                Nhóm {selected.abcScope === 'All' ? 'Tất cả' : selected.abcScope} · {selected.blindCount ? 'Đếm mù (ẩn tồn sổ sách)' : 'Hiện tồn sổ sách'}
               </span>
             </div>
             <div className="dl-item">
-              <span className="k">Chênh lệch tổng</span>
+              <span className="k">Chênh lệch tồn thực tế</span>
               <span className="v tnum">
-                {selected.totalVarianceQty === null ? 'Đang ẩn (Blind Count)' : `${selected.totalVarianceQty} đv (${fmtMoney(selected.totalVarianceValue)})`}
+                {selected.totalVarianceQty === null ? 'Đang ẩn (Chế độ đếm mù)' : `${selected.totalVarianceQty} đơn vị (${fmtMoney(selected.totalVarianceValue)})`}
               </span>
             </div>
           </div>
@@ -1136,7 +1172,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
             <table>
               <thead>
                 <tr>
-                  <th>SKU / Kệ</th>
+                  <th>Mã phụ tùng / Vị trí kệ</th>
                   <th className="right">Tồn sổ sách</th>
                   <th className="right">Thực đếm</th>
                   <th className="right">Chênh lệch</th>
@@ -1174,7 +1210,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
                           <input
                             value={reasonInputs[l.sku] || ''}
                             onChange={(e) => setReasonInputs({ ...reasonInputs, [l.sku]: e.target.value })}
-                            placeholder="Lý do..."
+                            placeholder="Nhập lý do chênh lệch..."
                           />
                         ) : (
                           l.reason || '—'
@@ -1191,7 +1227,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
 
       {createOpen && (
         <Modal
-          title="Tạo Đợt Kiểm kê Chu kỳ (Cycle Count)"
+          title="Tạo đợt kiểm kê chu kỳ"
           small
           onClose={() => setCreateOpen(false)}
           footer={
@@ -1214,15 +1250,15 @@ export function CycleCountPage({ setSubbarActions, flash }) {
                     {w.code} — {w.name}
                   </option>
                 ))}
-                <option value="ALL">ALL — Tất cả kho</option>
+                <option value="ALL">Tất cả kho</option>
               </select>
             </div>
             <div style={{ marginBottom: 10 }}>
-              <label>Phạm vi nhóm ABC</label>
+              <label>Phạm vi nhóm phân loại ABC</label>
               <select value={form.abcScope} onChange={(e) => setForm({ ...form, abcScope: e.target.value })}>
                 <option value="All">Tất cả (A, B, C)</option>
                 <option value="A">Nhóm A (Giá trị cao)</option>
-                <option value="B">Nhóm B (Trung bình)</option>
+                <option value="B">Nhóm B (Giá trị trung bình)</option>
                 <option value="C">Nhóm C (Tiêu hao thấp)</option>
               </select>
             </div>
@@ -1232,7 +1268,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
             </div>
             <label className="row" style={{ cursor: 'pointer' }}>
               <input type="checkbox" checked={form.blindCount} onChange={(e) => setForm({ ...form, blindCount: e.target.checked })} />
-              <span>Chế độ Đếm mù (Ẩn tồn sổ sách khi thủ kho đếm)</span>
+              <span>Chế độ đếm mù (khóa kệ khi kiểm kê &amp; ẩn tồn sổ sách)</span>
             </label>
           </form>
         </Modal>

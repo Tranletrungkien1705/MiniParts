@@ -1,8 +1,32 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtMoney, fmtNum } from '../api';
-import { PaginationBar, StatusBadge, SvgHorizontalBarChart, usePagination } from '../components/UiComponents';
+import { PaginationBar, SvgHorizontalBarChart, usePagination } from '../components/UiComponents';
 
-// ===== R4: BÁO CÁO NHẬP - XUẤT - TỒN TT200 MẪU S10/S11-DN =====
+const VI_STATUS = {
+  Normal: ['Bình thường', 'success'],
+  Warning: ['Cảnh báo công nợ', 'warning'],
+  Blocked: ['Khóa tín dụng', 'danger'],
+  Active: ['Đang hoạt động', 'success'],
+  Suspended: ['Tạm ngưng', 'danger'],
+};
+
+const VI_SUPPLIER_TYPE = {
+  OEM: 'Hãng chính hãng',
+  Aftermarket: 'Phụ tùng thay thế',
+  Distributor: 'Nhà phân phối',
+  Local: 'Nhà cung cấp nội địa',
+};
+
+function viStatusLabel(code) {
+  return VI_STATUS[code]?.[0] || code || '—';
+}
+
+function ViStatusBadge({ status }) {
+  const [label, cls] = VI_STATUS[status] || [status || '—', 'secondary'];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}
+
+// ===== R4: BÁO CÁO NHẬP - XUẤT - TỒN THÔNG TƯ 200 MẪU S10/S11-DN =====
 export function ReportNxtTt200Page({ setSubbarActions, onOpenPart, flash }) {
   const [data, setData] = useState(null);
   const [whFilter, setWhFilter] = useState('');
@@ -31,13 +55,13 @@ export function ReportNxtTt200Page({ setSubbarActions, onOpenPart, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Bao cao Nhap Xuat Ton TT200',
-              ['SKU', 'Tên phụ tùng', 'Kho', 'Giá vốn MAC', 'SL Đầu kỳ', 'Giá trị đầu', 'SL Nhập', 'Giá trị nhập', 'SL Xuất', 'Giá trị xuất', 'SL Cuối kỳ', 'Giá trị cuối'],
+              'Bao cao Nhap Xuat Ton Thong tu 200',
+              ['Mã phụ tùng', 'Tên phụ tùng', 'Kho', 'Giá vốn bình quân', 'SL đầu kỳ', 'Giá trị đầu kỳ', 'SL nhập', 'Giá trị nhập', 'SL xuất', 'Giá trị xuất', 'SL cuối kỳ', 'Giá trị cuối kỳ'],
               (data.items || []).map((r) => [r.sku, r.name, r.warehouseCode, r.costPrice, r.openQty, r.openValue, r.qtyIn, r.inValue, r.qtyOut, r.outValue, r.closeQty, r.closeValue])
             )
           }
         >
-          Xuất Excel S10/S11-DN
+          Xuất Excel sổ Nhập - Xuất - Tồn
         </button>
         <button
           type="button"
@@ -45,20 +69,20 @@ export function ReportNxtTt200Page({ setSubbarActions, onOpenPart, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'SO TONG HOP NHAP - XUAT - TON KHO (TT200 S10/S11-DN)',
-              ['SKU', 'Tên phụ tùng', 'Đầu kỳ', 'Nhập', 'Xuất', 'Cuối kỳ', 'Giá trị cuối (MAC)'],
+              'SO TONG HOP NHAP - XUAT - TON KHO (THONG TU 200 S10/S11-DN)',
+              ['Mã phụ tùng', 'Tên phụ tùng', 'Đầu kỳ', 'Nhập', 'Xuất', 'Cuối kỳ', 'Giá trị cuối kỳ'],
               (data.items || []).map((r) => [r.sku, r.name, r.openQty, `+${r.qtyIn}`, `-${r.qtyOut}`, r.closeQty, fmtMoney(r.closeValue)])
             )
           }
         >
-          In PDF S10-DN
+          In PDF sổ Nhập - Xuất - Tồn
         </button>
       </>
     );
   }, [data]);
 
   const pag = usePagination(data?.items || [], 15);
-  if (!data) return <div className="card muted">Đang tổng hợp sổ Nhập - Xuất - Tồn TT200...</div>;
+  if (!data) return <div className="card muted">Đang tổng hợp sổ Nhập - Xuất - Tồn Thông tư 200...</div>;
 
   return (
     <>
@@ -83,10 +107,10 @@ export function ReportNxtTt200Page({ setSubbarActions, onOpenPart, flash }) {
       </div>
 
       <div className="kpi-grid">
-        <div className="kpi"><div className="kpi-label">Giá trị Đầu kỳ</div><div className="kpi-val">{fmtMoney(data.totalOpenValue)}</div></div>
-        <div className="kpi"><div className="kpi-label">Tổng Nhập trong kỳ</div><div className="kpi-val" style={{ color: 'var(--ok)' }}>+{fmtMoney(data.totalInValue)}</div></div>
-        <div className="kpi"><div className="kpi-label">Tổng Xuất trong kỳ</div><div className="kpi-val" style={{ color: 'var(--warn)' }}>-{fmtMoney(data.totalOutValue)}</div></div>
-        <div className="kpi"><div className="kpi-label">Giá trị Cuối kỳ (MAC)</div><div className="kpi-val" style={{ color: 'var(--brand)' }}>{fmtMoney(data.totalCloseValue)}</div></div>
+        <div className="kpi"><div className="kpi-label">Giá trị đầu kỳ</div><div className="kpi-val">{fmtMoney(data.totalOpenValue)}</div></div>
+        <div className="kpi"><div className="kpi-label">Tổng nhập trong kỳ</div><div className="kpi-val" style={{ color: 'var(--ok)' }}>+{fmtMoney(data.totalInValue)}</div></div>
+        <div className="kpi"><div className="kpi-label">Tổng xuất trong kỳ</div><div className="kpi-val" style={{ color: 'var(--warn)' }}>-{fmtMoney(data.totalOutValue)}</div></div>
+        <div className="kpi"><div className="kpi-label">Giá trị cuối kỳ (Bình quân)</div><div className="kpi-val" style={{ color: 'var(--brand)' }}>{fmtMoney(data.totalCloseValue)}</div></div>
       </div>
 
       <div className="card" style={{ padding: 0 }}>
@@ -94,9 +118,15 @@ export function ReportNxtTt200Page({ setSubbarActions, onOpenPart, flash }) {
           <table>
             <thead>
               <tr>
-                <th>SKU</th><th>Tên phụ tùng</th><th>Kho</th><th className="right">Giá vốn MAC</th>
-                <th className="right">Đầu kỳ</th><th className="right">Nhập (+)</th><th className="right">Xuất (-)</th>
-                <th className="right">Cuối kỳ</th><th className="right">Giá trị Cuối kỳ</th>
+                <th>Mã phụ tùng</th>
+                <th>Tên phụ tùng</th>
+                <th>Kho</th>
+                <th className="right">Giá vốn bình quân</th>
+                <th className="right">Đầu kỳ</th>
+                <th className="right">Nhập (+)</th>
+                <th className="right">Xuất (-)</th>
+                <th className="right">Cuối kỳ</th>
+                <th className="right">Giá trị cuối kỳ</th>
               </tr>
             </thead>
             <tbody>
@@ -122,7 +152,7 @@ export function ReportNxtTt200Page({ setSubbarActions, onOpenPart, flash }) {
   );
 }
 
-// ===== R5: DOANH THU B2B & CÔNG NỢ AR AGING =====
+// ===== R5: DOANH THU BÁN SỈ ĐẠI LÝ & CÔNG NỢ PHẢI THU =====
 export function ReportB2BArPage({ setSubbarActions, flash }) {
   const [data, setData] = useState(null);
 
@@ -148,13 +178,13 @@ export function ReportB2BArPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Bao cao Doanh thu va Cong no B2B',
-              ['Mã ĐL', 'Tên Đại lý', 'Hạng', 'Doanh thu đơn', 'Nợ hiện tại', 'Hạn mức', 'Sử dụng %', 'Tuổi nợ AR', 'Tín dụng'],
-              (data.items || []).map((d) => [d.dealerCode, d.name, d.dealerTier, d.revenue, d.currentDebt, d.creditLimit, d.utilizationPct, d.agingBucket, d.creditStatus])
+              'Bao cao Doanh thu va Cong no phai thu Dai ly',
+              ['Mã đại lý', 'Tên đại lý', 'Hạng đại lý', 'Doanh thu đơn', 'Nợ hiện tại', 'Hạn mức', 'Tỷ lệ sử dụng (%)', 'Tuổi nợ', 'Trạng thái tín dụng'],
+              (data.items || []).map((d) => [d.dealerCode, d.name, d.dealerTier, d.revenue, d.currentDebt, d.creditLimit, d.utilizationPct, d.agingBucket, viStatusLabel(d.creditStatus)])
             )
           }
         >
-          Xuất Excel Công nợ B2B
+          Xuất Excel công nợ đại lý
         </button>
         <button
           type="button"
@@ -162,32 +192,36 @@ export function ReportB2BArPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'BAO CAO DOANH THU & CONG NO PHAI THU DAI LY B2B',
-              ['Đại lý', 'Tên', 'Doanh thu', 'Nợ hiện tại', 'Hạn mức', 'Tuổi nợ', 'Trạng thái'],
-              (data.items || []).map((d) => [d.dealerCode, d.name, fmtMoney(d.revenue), fmtMoney(d.currentDebt), fmtMoney(d.creditLimit), d.agingBucket, d.creditStatus])
+              'BAO CAO DOANH THU & CONG NO PHAI THU DAI LY',
+              ['Mã đại lý', 'Tên đại lý', 'Doanh thu', 'Nợ hiện tại', 'Hạn mức', 'Tuổi nợ', 'Trạng thái'],
+              (data.items || []).map((d) => [d.dealerCode, d.name, fmtMoney(d.revenue), fmtMoney(d.currentDebt), fmtMoney(d.creditLimit), d.agingBucket, viStatusLabel(d.creditStatus)])
             )
           }
         >
-          In PDF Công nợ B2B
+          In PDF công nợ đại lý
         </button>
       </>
     );
   }, [data]);
 
   const pag = usePagination(data?.items || [], 15);
-  if (!data) return <div className="card muted">Đang phân tích doanh thu &amp; tuổi nợ B2B...</div>;
+  if (!data) return <div className="card muted">Đang phân tích doanh thu và công nợ phải thu đại lý...</div>;
 
   return (
     <>
       <div className="kpi-grid">
-        <div className="kpi"><div className="kpi-label">Doanh thu thuần B2B (sau RMA)</div><div className="kpi-val" style={{ color: 'var(--brand)' }}>{fmtMoney(data.totalNetRevenue)}</div><div className="kpi-sub">Đã trừ hàng trả RMA: {fmtMoney(data.totalReturnsRefund)}</div></div>
-        <div className="kpi"><div className="kpi-label">Tổng Công nợ Phải thu (AR)</div><div className="kpi-val">{fmtMoney(data.totalArDebt)}</div></div>
-        <div className="kpi"><div className="kpi-label">Số ngày thu tiền (DSO)</div><div className="kpi-val">{data.dsoDays} ngày</div></div>
-        <div className="kpi"><div className="kpi-label">Đại lý đang Khóa tín dụng</div><div className="kpi-val" style={{ color: 'var(--err)' }}>{data.blockedDealers} đại lý</div></div>
+        <div className="kpi">
+          <div className="kpi-label">Doanh thu thuần bán sỉ (sau trả hàng)</div>
+          <div className="kpi-val" style={{ color: 'var(--brand)' }}>{fmtMoney(data.totalNetRevenue)}</div>
+          <div className="kpi-sub">Đã trừ giá trị hàng trả lại: {fmtMoney(data.totalReturnsRefund)}</div>
+        </div>
+        <div className="kpi"><div className="kpi-label">Tổng công nợ phải thu đại lý</div><div className="kpi-val">{fmtMoney(data.totalArDebt)}</div></div>
+        <div className="kpi"><div className="kpi-label">Số ngày thu tiền bình quân</div><div className="kpi-val">{data.dsoDays} ngày</div></div>
+        <div className="kpi"><div className="kpi-label">Đại lý đang khóa tín dụng</div><div className="kpi-val" style={{ color: 'var(--err)' }}>{data.blockedDealers} đại lý</div></div>
       </div>
 
       <div className="card">
-        <div className="card-header"><h3 className="card-title">So sánh Công nợ AR theo Đại lý</h3></div>
+        <div className="card-header"><h3 className="card-title">So sánh công nợ phải thu theo đại lý</h3></div>
         <SvgHorizontalBarChart
           data={(data.items || []).map((d) => ({
             label: `${d.dealerCode} — ${d.name} (${d.agingBucket})`,
@@ -202,7 +236,16 @@ export function ReportB2BArPage({ setSubbarActions, flash }) {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Mã ĐL</th><th>Tên Đại lý</th><th>Hạng</th><th className="right">Doanh thu B2B</th><th className="right">Nợ hiện tại / Hạn mức</th><th className="right">Sử dụng %</th><th>Tuổi nợ AR</th><th>Trạng thái</th></tr>
+              <tr>
+                <th>Mã đại lý</th>
+                <th>Tên đại lý</th>
+                <th>Hạng</th>
+                <th className="right">Doanh thu bán sỉ</th>
+                <th className="right">Nợ hiện tại / Hạn mức</th>
+                <th className="right">Sử dụng hạn mức</th>
+                <th>Tuổi công nợ</th>
+                <th>Trạng thái</th>
+              </tr>
             </thead>
             <tbody>
               {pag.paged.map((d) => (
@@ -214,7 +257,7 @@ export function ReportB2BArPage({ setSubbarActions, flash }) {
                   <td className="right tnum"><b>{fmtMoney(d.currentDebt)}</b> / {fmtMoney(d.creditLimit)}</td>
                   <td className="right tnum">{d.utilizationPct}%</td>
                   <td>{d.agingBucket}</td>
-                  <td><StatusBadge status={d.creditStatus} /></td>
+                  <td><ViStatusBadge status={d.creditStatus} /></td>
                 </tr>
               ))}
             </tbody>
@@ -226,7 +269,7 @@ export function ReportB2BArPage({ setSubbarActions, flash }) {
   );
 }
 
-// ===== R6: HIỆU SUẤT NCC (OTIF), TIÊU HAO XƯỞNG, CORE & HAO HỤT KIỂM KÊ =====
+// ===== R6: TỶ LỆ GIAO ĐỦ ĐÚNG HẠN NHÀ CUNG CẤP, THU HỒI XÁC CŨ & HAO HỤT KIỂM KÊ =====
 export function ReportVendorWorkshopPage({ setSubbarActions, flash }) {
   const [data, setData] = useState(null);
 
@@ -252,13 +295,13 @@ export function ReportVendorWorkshopPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Hieu suat NCC OTIF va Xac Core',
-              ['Mã NCC', 'Tên Nhà cung cấp', 'Loại', 'Lead Time (ngày)', 'OTIF %', 'Điểm', 'Trạng thái'],
-              (data.suppliers || []).map((s) => [s.code, s.name, s.supplierType, s.leadTimeDays, s.onTimeRate, s.ratingScore, s.status])
+              'Hieu suat Nha cung cap va Thu hoi xac cu',
+              ['Mã nhà cung cấp', 'Tên nhà cung cấp', 'Loại', 'Thời gian giao hàng (ngày)', 'Tỷ lệ giao đủ đúng hạn (%)', 'Điểm đánh giá', 'Trạng thái'],
+              (data.suppliers || []).map((s) => [s.code, s.name, VI_SUPPLIER_TYPE[s.supplierType] || s.supplierType, s.leadTimeDays, s.onTimeRate, s.ratingScore, viStatusLabel(s.status)])
             )
           }
         >
-          Xuất Excel NCC &amp; Xưởng
+          Xuất Excel nhà cung cấp &amp; xưởng
         </button>
         <button
           type="button"
@@ -266,44 +309,65 @@ export function ReportVendorWorkshopPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'BAO CAO HIEU SUAT NCC OTIF, THU HOI CORE & HAO HUT KIEM KE',
-              ['Mã NCC', 'Tên NCC', 'Loại', 'LeadTime', 'OTIF %', 'Điểm'],
-              (data.suppliers || []).map((s) => [s.code, s.name, s.supplierType, `${s.leadTimeDays}d`, `${s.onTimeRate}%`, s.ratingScore])
+              'BAO CAO HIEU SUAT NHA CUNG CAP, THU HOI XAC CU & HAO HUT KIEM KE',
+              ['Mã NCC', 'Tên nhà cung cấp', 'Loại', 'Thời gian giao', 'Giao đủ đúng hạn', 'Điểm'],
+              (data.suppliers || []).map((s) => [s.code, s.name, VI_SUPPLIER_TYPE[s.supplierType] || s.supplierType, `${s.leadTimeDays} ngày`, `${s.onTimeRate}%`, s.ratingScore])
             )
           }
         >
-          In PDF Báo cáo
+          In PDF nhà cung cấp &amp; xưởng
         </button>
       </>
     );
   }, [data]);
 
   const pag = usePagination(data?.suppliers || [], 15);
-  if (!data) return <div className="card muted">Đang tổng hợp OTIF nhà cung cấp &amp; tỷ lệ thu hồi xác Core...</div>;
+  if (!data) return <div className="card muted">Đang tổng hợp tỷ lệ giao đủ đúng hạn của nhà cung cấp và tỷ lệ thu hồi xác cũ...</div>;
 
   return (
     <>
       <div className="kpi-grid">
-        <div className="kpi"><div className="kpi-label">Vendor OTIF Bình quân</div><div className="kpi-val" style={{ color: 'var(--brand)' }}>{data.avgVendorOtifPct}%</div><div className="kpi-sub">Tỷ lệ lỗi IQC: {data.iqcDefectPct}% · Lệch 3-Way: {data.grn3WayBlockedCount}</div></div>
-        <div className="kpi"><div className="kpi-label">Tỷ lệ Thu hồi Xác cũ (Core)</div><div className="kpi-val" style={{ color: 'var(--ok)' }}>{data.coreRecoveryRatePct}%</div><div className="kpi-sub">Tỷ lệ KTV trả phụ tùng thừa: {data.workshopReturnRatePct}%</div></div>
-        <div className="kpi"><div className="kpi-label">Tổng Hao hụt Kiểm kê đã duyệt</div><div className="kpi-val" style={{ color: 'var(--warn)' }}>{fmtMoney(data.totalCycleShrinkageValue)}</div></div>
+        <div className="kpi">
+          <div className="kpi-label">Tỷ lệ giao đủ đúng hạn bình quân</div>
+          <div className="kpi-val" style={{ color: 'var(--brand)' }}>{data.avgVendorOtifPct}%</div>
+          <div className="kpi-sub">Tỷ lệ lỗi kiểm tra đầu vào: {data.iqcDefectPct}% · Phiếu lệch đối khớp 3 chiều: {data.grn3WayBlockedCount}</div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-label">Tỷ lệ thu hồi xác phụ tùng cũ</div>
+          <div className="kpi-val" style={{ color: 'var(--ok)' }}>{data.coreRecoveryRatePct}%</div>
+          <div className="kpi-sub">Tỷ lệ kỹ thuật viên trả phụ tùng thừa: {data.workshopReturnRatePct}%</div>
+        </div>
+        <div className="kpi">
+          <div className="kpi-label">Tổng hao hụt kiểm kê đã duyệt</div>
+          <div className="kpi-val" style={{ color: 'var(--warn)' }}>{fmtMoney(data.totalCycleShrinkageValue)}</div>
+        </div>
       </div>
 
       <div className="card" style={{ padding: 0 }}>
-        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Bảng điểm Hiệu suất Nhà cung cấp (Vendor Scorecard)</h3></div>
+        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Bảng điểm hiệu suất nhà cung cấp</h3></div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Mã NCC</th><th>Tên Nhà cung cấp</th><th>Loại</th><th className="right">Lead-Time</th><th className="right">OTIF %</th><th className="right">Đánh giá</th><th>Trạng thái</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Mã nhà cung cấp</th>
+                <th>Tên nhà cung cấp</th>
+                <th>Loại</th>
+                <th className="right">Thời gian giao hàng</th>
+                <th className="right">Tỷ lệ giao đủ đúng hạn</th>
+                <th className="right">Đánh giá</th>
+                <th>Trạng thái</th>
+              </tr>
+            </thead>
             <tbody>
               {pag.paged.map((s) => (
                 <tr key={s.id}>
                   <td className="mono"><b>{s.code}</b></td>
                   <td>{s.name}</td>
-                  <td><span className="badge primary">{s.supplierType}</span></td>
+                  <td><span className="badge primary">{VI_SUPPLIER_TYPE[s.supplierType] || s.supplierType}</span></td>
                   <td className="right tnum">{s.leadTimeDays} ngày</td>
                   <td className="right tnum"><b>{s.onTimeRate}%</b></td>
                   <td className="right tnum">★ {s.ratingScore}</td>
-                  <td><StatusBadge status={s.status} /></td>
+                  <td><ViStatusBadge status={s.status} /></td>
                 </tr>
               ))}
             </tbody>

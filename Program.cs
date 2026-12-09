@@ -37,6 +37,7 @@ builder.Services.AddScoped<IPartsService, PartsService>();
 builder.Services.AddScoped<ISupplyChainService, SupplyChainService>();
 builder.Services.AddScoped<IWave2SupplyService, Wave2SupplyService>();
 builder.Services.AddScoped<IPpptService, PpptService>();
+builder.Services.AddScoped<IP2EnterpriseService, P2EnterpriseService>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
 
@@ -91,6 +92,14 @@ builder.Services.AddSingleton<IVinaCopilotTool, CheckPartStockAndBinTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, TracePartSupersessionTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, ListRopReplenishmentAlertsTool>();
 builder.Services.AddSingleton<IVinaCopilotTool, CreatePurchaseRequisitionDraftTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListPurchaseOrdersTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListGrnsTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListBackordersTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListArDebtTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListExpiringPartsTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListCycleCountsTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListB2BOrdersTool>();
+builder.Services.AddSingleton<IVinaCopilotTool, ListRoPicksTool>();
 
 var app = builder.Build();
 app.UseForwardedHeaders();
@@ -587,6 +596,7 @@ app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService 
 
 app.MapWave2Endpoints();
 app.MapPpptEndpoints();
+app.MapP2Endpoints();
 app.MapVinaConsentEndpoints();
 app.MapVinaCopilotEndpoints();
 

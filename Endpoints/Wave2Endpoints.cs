@@ -72,8 +72,8 @@ public static class Wave2Endpoints
         }).RequireAuthorization();
 
         // ABC-XYZ + PR Lifecycle
-        app.MapPost("/api/v1/replenishment/recalculate", async (IWave2SupplyService w2) =>
-            Results.Ok(await w2.RecalculateAbcXyzRopAsync())).RequireAuthorization();
+        app.MapPost("/api/v1/replenishment/recalculate", async (IWave2SupplyService w2, int? windowDays, decimal? zScore) =>
+            Results.Ok(await w2.RecalculateAbcXyzRopAsync(windowDays ?? 90, zScore ?? 1.65m))).RequireAuthorization();
         app.MapGet("/api/v1/purchase-reqs", async (IWave2SupplyService w2, string? status) =>
             Results.Ok(await w2.ListPurchaseRequisitionsAsync(status))).RequireAuthorization();
         app.MapPost("/api/v1/purchase-reqs/from-rop", async (IWave2SupplyService w2, string? supplierCode, string? requestedBy) =>
@@ -189,6 +189,13 @@ public static class Wave2Endpoints
         {
             var r = await w2.PreviewTt78XmlAsync(docType, docNo);
             return r is null ? Results.NotFound(new { docType, docNo }) : Results.Ok(r);
+        }).RequireAuthorization();
+        app.MapGet("/api/wave2/tt78/invoices", async (IWave2SupplyService w2, string? status, int? take) =>
+            Results.Ok(await w2.ListIssuedTt78InvoicesAsync(status, take ?? 100))).RequireAuthorization();
+        app.MapPost("/api/wave2/tt78/issue", async (IssueTt78InvoiceDto dto, IWave2SupplyService w2) =>
+        {
+            try { return Results.Ok(await w2.IssueTt78InvoiceAsync(dto)); }
+            catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
         }).RequireAuthorization();
 
         // Extended BI Reports

@@ -1,9 +1,28 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, exportCurrentTable, fmtDT, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, StatusBadge, usePagination } from '../components/UiComponents';
+import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
 
-// ===== 1. TÁI ĐẶT HÀNG MIN/MAX & ROP =====
+const VI_STATUS = {
+  Draft: ['Bản nháp', 'secondary'],
+  Approved: ['Đã duyệt', 'info'],
+  Ordered: ['Đã đặt nhà cung cấp', 'primary'],
+  PartiallyReceived: ['Đã nhận một phần', 'warning'],
+  Received: ['Đã nhập đủ', 'success'],
+  Cancelled: ['Đã hủy', 'danger'],
+  ConvertedToPo: ['Đã chuyển sang đơn mua hàng', 'success'],
+};
+
+function viStatusLabel(code) {
+  return VI_STATUS[code]?.[0] || code || '—';
+}
+
+function ViStatusBadge({ status }) {
+  const [label, cls] = VI_STATUS[status] || [status || '—', 'secondary'];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}
+
+// ===== 1. TÁI ĐẶT HÀNG TỒN TỐI THIỂU / TỐI ĐA & ĐIỂM ĐẶT HÀNG LẠI =====
 export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
@@ -23,7 +42,7 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
     setBusy(true);
     try {
       const res = await api('/api/v1/purchase-orders/auto-reorder', { method: 'POST' });
-      flash(true, `Đã tự động sinh ${res.createdCount} đơn mua hàng NCC (PO) từ cảnh báo Min/Max.`);
+      flash(true, `Đã tự động sinh ${res.createdCount} đơn mua hàng nhà cung cấp từ cảnh báo tồn tối thiểu / tối đa.`);
       navigate('/operations/purchase-orders');
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
@@ -36,7 +55,7 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
     setBusy(true);
     try {
       const res = await api('/api/v1/purchase-reqs/from-rop', { method: 'POST' });
-      flash(true, `Đã lập ${res.createdCount} Đề xuất mua hàng (PR) chờ duyệt.`);
+      flash(true, `Đã lập ${res.createdCount} đề xuất mua hàng chờ duyệt.`);
       navigate('/operations/purchase-orders');
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
@@ -49,7 +68,7 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
     setBusy(true);
     try {
       const res = await api('/api/v1/replenishment/recalculate', { method: 'POST' });
-      flash(true, `Đã tính lại ABC-XYZ, ADU & Safety Stock cho ${res.updatedSkus} SKU.`);
+      flash(true, `Đã tính lại phân loại ABC-XYZ, tiêu thụ bình quân ngày và tồn kho an toàn cho ${res.updatedSkus} mã phụ tùng.`);
       load();
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
@@ -62,6 +81,14 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
     load();
   }, []);
 
+  const filtered = useMemo(
+    () =>
+      items.filter(
+        (a) => !q.trim() || `${a.sku} ${a.name} ${a.preferredSupplierCode || ''}`.toLowerCase().includes(q.trim().toLowerCase())
+      ),
+    [items, q]
+  );
+
   useEffect(() => {
     setSubbarActions(
       <>
@@ -71,13 +98,13 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Canh bao dat hang MinMax',
-              ['SKU', 'Tên phụ tùng', 'NCC ưu tiên', 'Tồn', 'Khả dụng', 'Đang về (PO)', 'MinStock', 'ROP', 'MaxStock', 'Gợi ý đặt', 'Dự toán vốn'],
-              items.map((a) => [a.sku, a.name, a.preferredSupplierCode || '', a.stockQty, a.availableQty, a.onOrderQty, a.minStock, a.reorderPoint, a.maxStock, a.suggestedOrderQty, a.estimatedCost])
+              'Canh bao tai dat hang va Diem dat hang lai',
+              ['Mã phụ tùng', 'Tên phụ tùng', 'Nhà cung cấp ưu tiên', 'Tồn kho', 'Khả dụng', 'Đang về', 'Tồn tối thiểu', 'Điểm đặt hàng lại', 'Tồn tối đa', 'Gợi ý đặt', 'Dự toán vốn'],
+              filtered.map((a) => [a.sku, a.name, a.preferredSupplierCode || '', a.stockQty, a.availableQty, a.onOrderQty, a.minStock, a.reorderPoint, a.maxStock, a.suggestedOrderQty, a.estimatedCost])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel cảnh báo đặt hàng
         </button>
         <button
           type="button"
@@ -85,41 +112,38 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'CANH BAO TAI DAT HANG MIN-MAX & ROP',
-              ['SKU', 'Tên phụ tùng', 'NCC', 'Khả dụng', 'Đang về', 'Min/ROP', 'Gợi ý đặt', 'Dự toán'],
-              items.map((a) => [a.sku, a.name, a.preferredSupplierCode || '', a.availableQty, a.onOrderQty, `${a.minStock}/${a.reorderPoint}`, `+${a.suggestedOrderQty}`, fmtMoney(a.estimatedCost)])
+              'CANH BAO TAI DAT HANG & DIEM DAT HANG LAI',
+              ['Mã phụ tùng', 'Tên phụ tùng', 'Nhà cung cấp', 'Khả dụng', 'Đang về', 'Tối thiểu / Đặt lại', 'Gợi ý đặt', 'Dự toán'],
+              filtered.map((a) => [a.sku, a.name, a.preferredSupplierCode || '', a.availableQty, a.onOrderQty, `${a.minStock}/${a.reorderPoint}`, `+${a.suggestedOrderQty}`, fmtMoney(a.estimatedCost)])
             )
           }
         >
-          In PDF bảng
+          In PDF cảnh báo đặt hàng
         </button>
         <button type="button" className="btn ghost sm" disabled={busy} onClick={recalcAbcXyz}>
-          Tính lại ABC-XYZ &amp; ROP
+          Tính lại phân loại ABC-XYZ &amp; Điểm đặt hàng lại
         </button>
         <button type="button" className="btn info sm" disabled={busy || items.length === 0} onClick={autoCreatePr}>
-          + Tạo Đề xuất mua (PR)
+          + Tạo đề xuất mua hàng
         </button>
         <button type="button" className="btn sm" disabled={busy || items.length === 0} onClick={autoCreatePo}>
-          {busy ? 'Đang tạo PO...' : '⚡ Tạo PO tự động theo NCC'}
+          {busy ? 'Đang tạo đơn mua...' : '⚡ Tạo đơn mua tự động theo NCC'}
         </button>
       </>
     );
-  }, [items, busy]);
+  }, [filtered, items.length, busy]);
 
-  const filtered = items.filter(
-    (a) => !q.trim() || `${a.sku} ${a.name} ${a.preferredSupplierCode || ''}`.toLowerCase().includes(q.trim().toLowerCase())
-  );
   const pag = usePagination(filtered, 15);
 
   return (
     <>
       <div className="filter-bar">
         <div className="f-item">
-          <label>Tìm SKU / Tên phụ tùng / NCC</label>
+          <label>Tìm mã phụ tùng / Tên phụ tùng / Nhà cung cấp</label>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="VD: PT-BRAKE, NCC-MOBIS..." />
         </div>
         <button type="button" className="btn ghost sm" onClick={() => navigate('/operations/purchase-orders')}>
-          Xem danh sách PO NCC →
+          Xem danh sách đơn mua hàng →
         </button>
       </div>
 
@@ -128,12 +152,12 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
           <table>
             <thead>
               <tr>
-                <th>SKU / OEM</th>
+                <th>Mã phụ tùng / Mã hãng</th>
                 <th>Tên phụ tùng</th>
-                <th>NCC ưu tiên</th>
+                <th>Nhà cung cấp ưu tiên</th>
                 <th className="right">Khả dụng / Tồn</th>
-                <th className="right">Đang về (PO)</th>
-                <th className="right">Min / ROP / Max</th>
+                <th className="right">Đang về</th>
+                <th className="right">Tối thiểu / Đặt lại / Tối đa</th>
                 <th className="right">Đề xuất đặt</th>
                 <th className="right">Dự toán giá vốn</th>
               </tr>
@@ -174,7 +198,7 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
               {pag.paged.length === 0 && (
                 <tr>
                   <td colSpan={8} className="muted">
-                    Tất cả phụ tùng đều đạt mức tồn an toàn.
+                    Tất cả phụ tùng đều đạt mức tồn kho an toàn.
                   </td>
                 </tr>
               )}
@@ -187,7 +211,7 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
   );
 }
 
-// ===== 2. ĐƠN MUA HÀNG NCC (PO STATE MACHINE) =====
+// ===== 2. ĐƠN MUA HÀNG NHÀ CUNG CẤP & ĐỀ XUẤT MUA HÀNG =====
 export function PurchaseOrdersPage({ setSubbarActions, flash }) {
   const [items, setItems] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
@@ -225,6 +249,45 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
   }, [statusFilter]);
 
   useEffect(() => {
+    if (tab === 'pr') {
+      setSubbarActions(
+        <>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'xlsx',
+                'De xuat mua hang',
+                ['Số đề xuất', 'Nhà cung cấp', 'Kho nhận', 'Người đề xuất', 'Dự toán vốn (đ)', 'Đơn mua đã chuyển', 'Trạng thái'],
+                prs.map((pr) => [pr.prNo, pr.supplierCode, pr.warehouseCode, pr.requestedBy, pr.totalEstimatedCost, pr.convertedPoNo || '', viStatusLabel(pr.status)])
+              )
+            }
+          >
+            Xuất Excel đề xuất mua hàng
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'pdf',
+                'DANH SACH DE XUAT MUA HANG',
+                ['Số đề xuất', 'Nhà cung cấp', 'Kho', 'Người đề xuất', 'Dự toán vốn', 'Trạng thái'],
+                prs.map((pr) => [pr.prNo, pr.supplierCode, pr.warehouseCode, pr.requestedBy, fmtMoney(pr.totalEstimatedCost), viStatusLabel(pr.status)])
+              )
+            }
+          >
+            In PDF đề xuất mua hàng
+          </button>
+          <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
+            + Tạo đơn mua hàng
+          </button>
+        </>
+      );
+      return;
+    }
+
     setSubbarActions(
       <>
         <button
@@ -233,13 +296,13 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Don mua hang NCC',
-              ['Số PO', 'Nhà cung cấp', 'Kho nhận', 'Trạng thái', 'Đã nhận / Đặt', 'Tổng giá trị', 'Ngày tạo'],
-              items.map((p) => [p.poNo, `${p.supplierCode} - ${p.supplierName}`, p.warehouseCode, p.status, `${p.receivedQty}/${p.orderedQty}`, p.grandTotal, fmtDT(p.createdAt)])
+              'Don mua hang Nha cung cap',
+              ['Số đơn mua', 'Nhà cung cấp', 'Kho nhận', 'Trạng thái', 'Đã nhận / Đặt', 'Tổng giá trị (đ)', 'Ngày tạo'],
+              items.map((p) => [p.poNo, `${p.supplierCode} - ${p.supplierName}`, p.warehouseCode, viStatusLabel(p.status), `${p.receivedQty}/${p.orderedQty}`, p.grandTotal, fmtDT(p.createdAt)])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel đơn mua hàng
         </button>
         <button
           type="button"
@@ -247,13 +310,13 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'DANH SACH DON MUA HANG NCC (PO)',
-              ['Số PO', 'NCC', 'Kho', 'Trạng thái', 'SL Nhận/Đặt', 'Tổng tiền'],
-              items.map((p) => [p.poNo, p.supplierCode, p.warehouseCode, p.status, `${p.receivedQty}/${p.orderedQty}`, fmtMoney(p.grandTotal)])
+              'DANH SACH DON MUA HANG NHA CUNG CAP',
+              ['Số đơn mua', 'Nhà cung cấp', 'Kho', 'Trạng thái', 'SL nhận / đặt', 'Tổng tiền'],
+              items.map((p) => [p.poNo, p.supplierCode, p.warehouseCode, viStatusLabel(p.status), `${p.receivedQty}/${p.orderedQty}`, fmtMoney(p.grandTotal)])
             )
           }
         >
-          In PDF bảng
+          In PDF đơn mua hàng
         </button>
         <button
           type="button"
@@ -261,21 +324,21 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
           onClick={async () => {
             try {
               const r = await api('/api/v1/purchase-orders/auto-reorder', { method: 'POST' });
-              flash(true, `Đã tạo ${r.createdCount} PO tự động từ định mức Min/Max.`);
+              flash(true, `Đã tạo ${r.createdCount} đơn mua hàng tự động từ định mức tồn tối thiểu / tối đa.`);
               load();
             } catch (e) {
               if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
             }
           }}
         >
-          ⚡ Auto-Reorder Min/Max
+          ⚡ Tự động đặt hàng theo định mức
         </button>
         <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          + Tạo Đơn mua NCC
+          + Tạo đơn mua hàng
         </button>
       </>
     );
-  }, [items]);
+  }, [items, prs, tab]);
 
   const pag = usePagination(items, 15);
   const prPag = usePagination(prs, 15);
@@ -283,7 +346,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
   async function approvePr(prNo) {
     try {
       await api(`/api/v1/purchase-reqs/${encodeURIComponent(prNo)}/approve`, { method: 'POST' });
-      flash(true, `Đã duyệt đề xuất mua ${prNo}.`);
+      flash(true, `Đã duyệt đề xuất mua hàng ${prNo}.`);
       load();
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
@@ -293,7 +356,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
   async function convertPr(prNo) {
     try {
       const r = await api(`/api/v1/purchase-reqs/${encodeURIComponent(prNo)}/convert-to-po`, { method: 'POST' });
-      flash(true, `Đã chuyển ${prNo} thành Đơn mua NCC ${r.poNo}.`);
+      flash(true, `Đã chuyển ${prNo} thành đơn mua hàng ${r.poNo}.`);
       setTab('po');
       load();
     } catch (e) {
@@ -332,15 +395,15 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
       .map((l) => ({ sku: l.sku, receiveQty: Number(receiveInputs[l.sku] ?? 0) }))
       .filter((x) => x.receiveQty > 0);
     if (lines.length === 0) {
-      flash(false, 'Nhập ít nhất 1 dòng số lượng thực nhận > 0.');
+      flash(false, 'Nhập ít nhất 1 dòng số lượng thực nhận lớn hơn 0.');
       return;
     }
     try {
       const res = await api(`/api/v1/purchase-orders/${encodeURIComponent(selected.poNo)}/receive`, {
         method: 'POST',
-        body: { lines, note: 'Nhập kho & cập nhật giá vốn BQGQ' },
+        body: { lines, note: 'Nhập kho và cập nhật giá vốn bình quân gia quyền' },
       });
-      flash(true, `Đã nhập ${res.receivedNow} đv cho ${selected.poNo} (${res.status}) và cập nhật giá vốn bình quân!`);
+      flash(true, `Đã nhập ${res.receivedNow} đơn vị cho ${selected.poNo} (${viStatusLabel(res.status)}) và cập nhật giá vốn bình quân!`);
       await openDetail(selected.poNo);
       load();
     } catch (e) {
@@ -361,7 +424,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
         },
       });
       setCreateOpen(false);
-      flash(true, 'Đã tạo Đơn mua hàng NCC mới (Draft).');
+      flash(true, 'Đã tạo đơn mua hàng nhà cung cấp mới ở trạng thái bản nháp.');
       load();
     } catch (err) {
       if (err.message !== 'AUTH_REQUIRED') flash(false, err.message);
@@ -371,8 +434,12 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}>
-        <button type="button" className={`btn sm ${tab === 'po' ? '' : 'ghost'}`} onClick={() => setTab('po')}>Đơn mua NCC — PO ({items.length})</button>
-        <button type="button" className={`btn sm ${tab === 'pr' ? '' : 'ghost'}`} onClick={() => setTab('pr')}>Đề xuất mua hàng — PR ({prs.length})</button>
+        <button type="button" className={`btn sm ${tab === 'po' ? '' : 'ghost'}`} onClick={() => setTab('po')}>
+          Đơn mua hàng nhà cung cấp ({items.length})
+        </button>
+        <button type="button" className={`btn sm ${tab === 'pr' ? '' : 'ghost'}`} onClick={() => setTab('pr')}>
+          Đề xuất mua hàng ({prs.length})
+        </button>
       </div>
 
       {tab === 'pr' ? (
@@ -380,7 +447,15 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Số PR</th><th>NCC / Kho</th><th>Người đề xuất</th><th className="right">Dự toán vốn</th><th>PO đã chuyển</th><th>Trạng thái</th><th className="right">Xử lý</th></tr>
+                <tr>
+                  <th>Số đề xuất</th>
+                  <th>Nhà cung cấp / Kho</th>
+                  <th>Người đề xuất</th>
+                  <th className="right">Dự toán vốn</th>
+                  <th>Đơn mua đã chuyển</th>
+                  <th>Trạng thái</th>
+                  <th className="right">Xử lý</th>
+                </tr>
               </thead>
               <tbody>
                 {prPag.paged.map((pr) => (
@@ -390,10 +465,10 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
                     <td>{pr.requestedBy}</td>
                     <td className="right tnum"><b>{fmtMoney(pr.totalEstimatedCost)}</b></td>
                     <td className="mono">{pr.convertedPoNo || '—'}</td>
-                    <td><StatusBadge status={pr.status} /></td>
+                    <td><ViStatusBadge status={pr.status} /></td>
                     <td className="right">
-                      {pr.status === 'Draft' && <button type="button" className="btn xs info" onClick={() => approvePr(pr.prNo)}>Duyệt PR</button>}
-                      {pr.status === 'Approved' && <button type="button" className="btn xs success" onClick={() => convertPr(pr.prNo)}>Chuyển thành PO</button>}
+                      {pr.status === 'Draft' && <button type="button" className="btn xs info" onClick={() => approvePr(pr.prNo)}>Duyệt đề xuất</button>}
+                      {pr.status === 'Approved' && <button type="button" className="btn xs success" onClick={() => convertPr(pr.prNo)}>Chuyển thành đơn mua</button>}
                     </td>
                   </tr>
                 ))}
@@ -405,68 +480,68 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
       ) : (
         <>
           <div className="filter-bar">
-        <div className="f-item" style={{ maxWidth: 260 }}>
-          <label>Trạng thái luồng PO</label>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">Tất cả trạng thái</option>
-            <option value="Draft">Draft (Nháp)</option>
-            <option value="Approved">Approved (Đã duyệt)</option>
-            <option value="Ordered">Ordered (Đã đặt NCC)</option>
-            <option value="PartiallyReceived">PartiallyReceived (Nhận một phần)</option>
-            <option value="Received">Received (Đã nhận đủ)</option>
-            <option value="Cancelled">Cancelled (Đã hủy)</option>
-          </select>
-        </div>
-        <div className="muted">
-          Luồng chuẩn: <b>Draft → Approved → Ordered → PartiallyReceived → Received</b> (tự động tính giá vốn BQGQ khi nhận hàng).
-        </div>
-      </div>
+            <div className="f-item" style={{ maxWidth: 260 }}>
+              <label>Trạng thái đơn mua hàng</label>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="">Tất cả trạng thái</option>
+                <option value="Draft">Bản nháp</option>
+                <option value="Approved">Đã duyệt</option>
+                <option value="Ordered">Đã đặt nhà cung cấp</option>
+                <option value="PartiallyReceived">Đã nhận một phần</option>
+                <option value="Received">Đã nhập đủ</option>
+                <option value="Cancelled">Đã hủy</option>
+              </select>
+            </div>
+            <div className="muted">
+              Quy trình chuẩn: <b>Bản nháp → Đã duyệt → Đã đặt nhà cung cấp → Đã nhận một phần → Đã nhập đủ</b> (tự động tính giá vốn bình quân gia quyền khi nhập hàng).
+            </div>
+          </div>
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Số PO</th>
-                <th>Nhà cung cấp</th>
-                <th>Kho nhận</th>
-                <th>Nguồn</th>
-                <th className="right">Nhận / Đặt</th>
-                <th className="right">Tổng tiền (gồm VAT)</th>
-                <th>Ngày tạo</th>
-                <th>Trạng thái</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pag.paged.map((po) => (
-                <tr key={po.id} className="clickable" onClick={() => openDetail(po.poNo)}>
-                  <td className="mono">
-                    <b>{po.poNo}</b>
-                  </td>
-                  <td>
-                    <b>{po.supplierCode}</b>
-                    <div className="muted">{po.supplierName}</div>
-                  </td>
-                  <td className="mono">{po.warehouseCode}</td>
-                  <td>{po.isAutoReorder ? <span className="badge primary">Auto ROP</span> : <span className="badge secondary">Thủ công</span>}</td>
-                  <td className="right tnum">
-                    <b>{po.receivedQty}</b> / {po.orderedQty}
-                  </td>
-                  <td className="right tnum">
-                    <b>{fmtMoney(po.grandTotal)}</b>
-                  </td>
-                  <td className="mono">{fmtDT(po.createdAt)}</td>
-                  <td>
-                    <StatusBadge status={po.status} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <PaginationBar {...pag} onPageChange={pag.setPage} onPageSizeChange={pag.setPageSize} />
-      </div>
-      </>
+          <div className="card" style={{ padding: 0 }}>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Số đơn mua</th>
+                    <th>Nhà cung cấp</th>
+                    <th>Kho nhận</th>
+                    <th>Nguồn tạo</th>
+                    <th className="right">Nhận / Đặt</th>
+                    <th className="right">Tổng tiền (gồm GTGT)</th>
+                    <th>Ngày tạo</th>
+                    <th>Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pag.paged.map((po) => (
+                    <tr key={po.id} className="clickable" onClick={() => openDetail(po.poNo)}>
+                      <td className="mono">
+                        <b>{po.poNo}</b>
+                      </td>
+                      <td>
+                        <b>{po.supplierCode}</b>
+                        <div className="muted">{po.supplierName}</div>
+                      </td>
+                      <td className="mono">{po.warehouseCode}</td>
+                      <td>{po.isAutoReorder ? <span className="badge primary">Tự động theo định mức</span> : <span className="badge secondary">Tạo thủ công</span>}</td>
+                      <td className="right tnum">
+                        <b>{po.receivedQty}</b> / {po.orderedQty}
+                      </td>
+                      <td className="right tnum">
+                        <b>{fmtMoney(po.grandTotal)}</b>
+                      </td>
+                      <td className="mono">{fmtDT(po.createdAt)}</td>
+                      <td>
+                        <ViStatusBadge status={po.status} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar {...pag} onPageChange={pag.setPage} onPageSizeChange={pag.setPageSize} />
+          </div>
+        </>
       )}
 
       {selected && (
@@ -480,27 +555,27 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
               </button>
               {selected.status === 'Draft' && (
                 <>
-                  <button type="button" className="btn info sm" onClick={() => transition(selected.poNo, 'approve', 'Đã duyệt PO.')}>
-                    1. Duyệt PO (Approve)
+                  <button type="button" className="btn info sm" onClick={() => transition(selected.poNo, 'approve', 'Đã duyệt đơn mua hàng.')}>
+                    1. Duyệt đơn mua
                   </button>
-                  <button type="button" className="btn danger sm" onClick={() => transition(selected.poNo, 'cancel', 'Đã hủy PO.')}>
-                    Hủy PO
+                  <button type="button" className="btn danger sm" onClick={() => transition(selected.poNo, 'cancel', 'Đã hủy đơn mua hàng.')}>
+                    Hủy đơn mua
                   </button>
                 </>
               )}
               {selected.status === 'Approved' && (
                 <>
-                  <button type="button" className="btn sm" onClick={() => transition(selected.poNo, 'order', 'Đã gửi đơn đặt hàng cho NCC.')}>
-                    2. Đặt hàng NCC (Order)
+                  <button type="button" className="btn sm" onClick={() => transition(selected.poNo, 'order', 'Đã gửi đơn đặt hàng cho nhà cung cấp.')}>
+                    2. Gửi đặt hàng nhà cung cấp
                   </button>
-                  <button type="button" className="btn danger sm" onClick={() => transition(selected.poNo, 'cancel', 'Đã hủy PO.')}>
-                    Hủy PO
+                  <button type="button" className="btn danger sm" onClick={() => transition(selected.poNo, 'cancel', 'Đã hủy đơn mua hàng.')}>
+                    Hủy đơn mua
                   </button>
                 </>
               )}
               {(selected.status === 'Ordered' || selected.status === 'PartiallyReceived' || selected.status === 'Approved') && (
                 <button type="button" className="btn success sm" onClick={receiveGoods}>
-                  3. Nhập kho &amp; Cập nhật giá vốn MAC
+                  3. Nhập kho &amp; cập nhật giá vốn bình quân
                 </button>
               )}
             </>
@@ -520,24 +595,24 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
             <div className="dl-item">
               <span className="k">Trạng thái</span>
               <span className="v">
-                <StatusBadge status={selected.status} />
+                <ViStatusBadge status={selected.status} />
               </span>
             </div>
             <div className="dl-item">
-              <span className="k">Tổng cộng (có VAT)</span>
+              <span className="k">Tổng cộng (có thuế GTGT)</span>
               <span className="v tnum">
                 <b>{fmtMoney(selected.grandTotal)}</b>
               </span>
             </div>
           </div>
 
-          <div className="section-h">Chi tiết dòng hàng &amp; Nhập kho (Receive)</div>
+          <div className="section-h">Chi tiết dòng hàng &amp; nhận hàng nhập kho</div>
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>SKU / Tên</th>
-                  <th className="right">Đặt</th>
+                  <th>Mã phụ tùng / Tên</th>
+                  <th className="right">Đặt mua</th>
                   <th className="right">Đã nhận</th>
                   <th className="right">Đơn giá nhập</th>
                   {(selected.status === 'Ordered' || selected.status === 'PartiallyReceived' || selected.status === 'Approved') && (
@@ -582,7 +657,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
 
       {createOpen && (
         <Modal
-          title="Tạo Đơn mua hàng Nhà cung cấp (PO)"
+          title="Tạo đơn mua hàng nhà cung cấp"
           onClose={() => setCreateOpen(false)}
           footer={
             <>
@@ -590,7 +665,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
                 Hủy
               </button>
               <button type="submit" form="poCreateForm" className="btn sm">
-                Tạo PO
+                Tạo đơn mua
               </button>
             </>
           }
@@ -618,7 +693,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
                 </select>
               </div>
               <div>
-                <label>Ghi chú PO</label>
+                <label>Ghi chú đơn mua hàng</label>
                 <input value={newPo.note} onChange={(e) => setNewPo({ ...newPo, note: e.target.value })} placeholder="VD: Bổ sung định kỳ..." />
               </div>
             </div>

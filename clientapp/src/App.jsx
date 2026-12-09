@@ -22,6 +22,11 @@ import {
   PpptAccountingBoPage,
   PpptMastersSecurityPage,
 } from './pages/PpptEnterprisePages';
+import {
+  ImportLogisticsPage,
+  SmartWarehouseAndKitPage,
+  QualityRecallAndEInvoicePage,
+} from './pages/P2EnterprisePages';
 
 function AppInner() {
   const location = useLocation();
@@ -260,6 +265,9 @@ function AppInner() {
           <Route path="/pppt/quotations-ar" element={<PpptQuotationsArPage {...pageProps} />} />
           <Route path="/pppt/accounting-bo" element={<PpptAccountingBoPage {...pageProps} />} />
           <Route path="/pppt/masters-security" element={<PpptMastersSecurityPage {...pageProps} />} />
+          <Route path="/p2/import-logistics" element={<ImportLogisticsPage {...pageProps} />} />
+          <Route path="/p2/warehouse-kits" element={<SmartWarehouseAndKitPage {...pageProps} />} />
+          <Route path="/p2/quality-recall" element={<QualityRecallAndEInvoicePage {...pageProps} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 
@@ -276,14 +284,14 @@ function AppInner() {
         apiBase=""
         botName="PartsCopilot"
         ssoLoginUrl="/api/auth/sso/login"
-        roleLabel={(session?.roles && session.roles.join(', ')) || 'Thủ kho PT · Mua hàng OEM · Cố vấn DV'}
-        providerLabel="Gemini AI · Hybrid"
-        welcomeMessage="Xin chào! Tôi là PartsCopilot — tra cứu tồn kho & kệ Bin, truy vết chuỗi mã thay thế OEM, cảnh báo dưới ROP và lập Đề xuất Mua hàng PR (qua Thẻ Xác Nhận)."
+        roleLabel={(session?.roles && session.roles.join(', ')) || 'Thủ kho phụ tùng · Mua hàng chính hãng · Cố vấn dịch vụ'}
+        providerLabel="Trợ lý AI · Nội bộ"
+        welcomeMessage="Xin chào! Tôi là PartsCopilot — hỗ trợ tra cứu tồn kho & vị trí kệ, truy vết chuỗi mã phụ tùng thay thế, cảnh báo dưới định mức đặt hàng và lập Đề xuất mua hàng."
         suggestedPrompts={[
-          'Kiểm tra tồn kho và vị trí kệ Bin mã PT-BRAKE-PAD',
-          'Truy vết chuỗi mã thay thế OEM cho 58101-OLD',
-          'Danh sách cảnh báo phụ tùng dưới định mức ROP cần đặt hàng',
-          'Lập đề xuất mua hàng PR cho các mã dưới ROP nhà cung cấp NCC-BOSCH',
+          'Kiểm tra tồn kho và vị trí kệ mã PT-BRAKE-PAD',
+          'Truy vết chuỗi mã phụ tùng thay thế cho 58101-OLD',
+          'Danh sách cảnh báo phụ tùng dưới định mức cần đặt hàng',
+          'Lập đề xuất mua hàng cho các mã dưới định mức nhà cung cấp NCC-BOSCH',
         ]}
         onActionConfirmed={() => setRefreshTick((t) => t + 1)}
       />

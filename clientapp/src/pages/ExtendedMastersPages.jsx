@@ -1,8 +1,38 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtDate, fmtDT, fmtMoney } from '../api';
-import { Modal, PaginationBar, StatusBadge, usePagination } from '../components/UiComponents';
+import { Modal, PaginationBar, usePagination } from '../components/UiComponents';
 
-// ===== 1. TỒN KHO CHI TIẾT KHO – KỆ BIN – LÔ & PIN LFP =====
+const VI_STATUS = {
+  Good: ['Hàng đạt chuẩn', 'success'],
+  Quarantine: ['Khu cách ly hàng lỗi', 'danger'],
+  Active: ['Đang lưu kho', 'success'],
+  RechargeDue: ['Cần sạc bảo dưỡng (> 60 ngày)', 'danger'],
+  Expired: ['Hết hạn sử dụng', 'danger'],
+  Depleted: ['Đã xuất hết', 'secondary'],
+};
+
+const VI_CHANNEL = {
+  Dealer_B2B: 'Bán sỉ đại lý',
+  Workshop_Retail: 'Xưởng dịch vụ',
+  Warranty: 'Bảo hành hãng',
+};
+
+const VI_DIRECTION = {
+  OneWay: 'Một chiều (mã cũ → mã mới)',
+  TwoWay: 'Hai chiều (lắp lẫn tương đương)',
+  Interchangeable: 'Lắp lẫn tương đương',
+};
+
+function viStatusLabel(code) {
+  return VI_STATUS[code]?.[0] || code || '—';
+}
+
+function ViStatusBadge({ status }) {
+  const [label, cls] = VI_STATUS[status] || [status || '—', 'secondary'];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}
+
+// ===== 1. TỒN KHO CHI TIẾT THEO KHO – KỆ LƯU KHO – LÔ & PIN =====
 export function BinLotInventoryPage({ setSubbarActions, flash }) {
   const [tab, setTab] = useState('balances');
   const [data, setData] = useState({ balances: [], lots: [], recentBinTransfers: [], rechargeDueCount: 0, quarantineUnits: 0 });
@@ -29,6 +59,94 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
   }, [whFilter, condFilter]);
 
   useEffect(() => {
+    if (tab === 'lots') {
+      setSubbarActions(
+        <>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'xlsx',
+                'Danh sach Lo va Bao duong Pin',
+                ['Số lô', 'Phiếu nhập kho', 'Mã phụ tùng', 'Tên phụ tùng', 'Ngày sản xuất', 'Hạn sử dụng', 'Lần sạc gần nhất', 'Trạng thái'],
+                (data.lots || []).map((l) => [
+                  l.lotNo,
+                  l.grnNo || '',
+                  l.partSku,
+                  l.partName,
+                  fmtDate(l.manufacturedDate),
+                  l.expiryDate ? fmtDate(l.expiryDate) : 'Không hạn sử dụng',
+                  l.lastChargeDate ? `${fmtDate(l.lastChargeDate)} (${l.daysSinceCharge} ngày trước)` : '—',
+                  viStatusLabel(l.status),
+                ])
+              )
+            }
+          >
+            Xuất Excel danh sách lô
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'pdf',
+                'DANH SACH LO HANG, HAN SU DUNG & BAO DUONG PIN',
+                ['Số lô', 'Mã phụ tùng', 'Tên phụ tùng', 'Hạn sử dụng', 'Lần sạc cuối', 'Trạng thái'],
+                (data.lots || []).map((l) => [
+                  l.lotNo,
+                  l.partSku,
+                  l.partName,
+                  l.expiryDate ? fmtDate(l.expiryDate) : 'Không HSD',
+                  l.lastChargeDate ? `${fmtDate(l.lastChargeDate)} (${l.daysSinceCharge} ngày)` : '—',
+                  viStatusLabel(l.status),
+                ])
+              )
+            }
+          >
+            In PDF danh sách lô
+          </button>
+        </>
+      );
+      return;
+    }
+
+    if (tab === 'transfers') {
+      setSubbarActions(
+        <>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'xlsx',
+                'Nhat ky chuyen ke noi bo',
+                ['Mã phiếu chuyển', 'Thời gian', 'Mã phụ tùng', 'Kho', 'Từ kệ', 'Đến kệ', 'Số lượng', 'Lý do'],
+                (data.recentBinTransfers || []).map((t) => [t.transferNo, fmtDT(t.executedAt), t.partSku, t.warehouseCode, t.fromBinCode, t.toBinCode, t.qty, t.reason || ''])
+              )
+            }
+          >
+            Xuất Excel chuyển kệ
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'pdf',
+                'NHAT KY CHUYEN KE NOI BO',
+                ['Mã chuyển', 'Thời gian', 'Mã phụ tùng', 'Kho', 'Kệ nguồn → đích', 'SL', 'Lý do'],
+                (data.recentBinTransfers || []).map((t) => [t.transferNo, fmtDT(t.executedAt), t.partSku, t.warehouseCode, `${t.fromBinCode} → ${t.toBinCode}`, t.qty, t.reason || '—'])
+              )
+            }
+          >
+            In PDF chuyển kệ
+          </button>
+        </>
+      );
+      return;
+    }
+
     setSubbarActions(
       <>
         <button
@@ -37,13 +155,13 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Ton kho theo Ke Bin va Lo',
-              ['SKU', 'Tên phụ tùng', 'Kho', 'Kệ Bin', 'Số Lô', 'Tình trạng', 'Tồn', 'Giữ chỗ', 'Khả dụng', 'Giá trị vốn'],
-              (data.balances || []).map((b) => [b.partSku, b.partName, b.warehouseCode, b.binCode, b.lotNo, b.stockCondition, b.qtyOnHand, b.qtyReserved, b.qtyAvailable, b.costValue])
+              'Ton kho theo Ke luu kho va Lo',
+              ['Mã phụ tùng', 'Tên phụ tùng', 'Kho', 'Vị trí kệ', 'Số lô', 'Tình trạng', 'Tồn kho', 'Giữ chỗ', 'Khả dụng', 'Giá trị vốn'],
+              (data.balances || []).map((b) => [b.partSku, b.partName, b.warehouseCode, b.binCode, b.lotNo, viStatusLabel(b.stockCondition), b.qtyOnHand, b.qtyReserved, b.qtyAvailable, b.costValue])
             )
           }
         >
-          Xuất Excel Bin/Lô
+          Xuất Excel tồn kệ &amp; lô
         </button>
         <button
           type="button"
@@ -51,17 +169,17 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'TON KHO CHI TIET THEO KHO - KE BIN - LO',
-              ['SKU', 'Kho', 'Kệ Bin', 'Lô', 'Tình trạng', 'Tồn', 'Khả dụng'],
-              (data.balances || []).map((b) => [b.partSku, b.warehouseCode, b.binCode, b.lotNo, b.stockCondition, b.qtyOnHand, b.qtyAvailable])
+              'TON KHO CHI TIET THEO KHO - VI TRI KE - SO LO',
+              ['Mã phụ tùng', 'Kho', 'Vị trí kệ', 'Số lô', 'Tình trạng', 'Tồn', 'Khả dụng'],
+              (data.balances || []).map((b) => [b.partSku, b.warehouseCode, b.binCode, b.lotNo, viStatusLabel(b.stockCondition), b.qtyOnHand, b.qtyAvailable])
             )
           }
         >
-          In PDF Bin/Lô
+          In PDF tồn kệ &amp; lô
         </button>
       </>
     );
-  }, [data]);
+  }, [data, tab]);
 
   const balPag = usePagination(data.balances || [], 15);
   const lotPag = usePagination(data.lots || [], 15);
@@ -95,33 +213,39 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
     <>
       <div className="kpi-grid">
         <div className="kpi">
-          <div className="kpi-label">Số vị trí Kệ / Lô đang lưu</div>
+          <div className="kpi-label">Số vị trí kệ / lô đang lưu</div>
           <div className="kpi-val">{(data.balances || []).length} vị trí</div>
-          <div className="kpi-sub">Phân tách hàng Tốt vs Cách ly IQC</div>
+          <div className="kpi-sub">Phân tách hàng đạt chuẩn và khu cách ly lỗi</div>
         </div>
         <div className="kpi">
-          <div className="kpi-label">Hàng lỗi đang Cách ly (Q1-01)</div>
+          <div className="kpi-label">Hàng lỗi đang cách ly (Q1-01)</div>
           <div className="kpi-val" style={{ color: 'var(--warn)' }}>{data.quarantineUnits} đơn vị</div>
-          <div className="kpi-sub">Tách riêng khỏi tồn khả dụng</div>
+          <div className="kpi-sub">Tách riêng khỏi tồn kho khả dụng</div>
         </div>
         <div className="kpi" onClick={() => setTab('lots')}>
-          <div className="kpi-label">Cảnh báo Sạc bảo dưỡng Pin LFP (&gt;60d)</div>
+          <div className="kpi-label">Cảnh báo sạc bảo dưỡng pin (&gt; 60 ngày)</div>
           <div className="kpi-val" style={{ color: data.rechargeDueCount > 0 ? 'var(--err)' : 'var(--ok)' }}>{data.rechargeDueCount} lô đến hạn</div>
-          <div className="kpi-sub">Ắc quy AGM &amp; Pin Lithium 12V/48V</div>
+          <div className="kpi-sub">Ắc quy và pin xe điện 12V / 48V</div>
         </div>
       </div>
 
       <div className="row" style={{ marginBottom: 12 }}>
-        <button type="button" className={`btn sm ${tab === 'balances' ? '' : 'ghost'}`} onClick={() => setTab('balances')}>Tồn kho theo Kệ Bin ({(data.balances || []).length})</button>
-        <button type="button" className={`btn sm ${tab === 'lots' ? '' : 'ghost'}`} onClick={() => setTab('lots')}>Lô &amp; Hạn sử dụng / Pin ({(data.lots || []).length})</button>
-        <button type="button" className={`btn sm ${tab === 'transfers' ? '' : 'ghost'}`} onClick={() => setTab('transfers')}>Nhật ký chuyển kệ ({(data.recentBinTransfers || []).length})</button>
+        <button type="button" className={`btn sm ${tab === 'balances' ? '' : 'ghost'}`} onClick={() => setTab('balances')}>
+          Tồn kho theo vị trí kệ ({(data.balances || []).length})
+        </button>
+        <button type="button" className={`btn sm ${tab === 'lots' ? '' : 'ghost'}`} onClick={() => setTab('lots')}>
+          Lô hàng, hạn sử dụng &amp; pin ({(data.lots || []).length})
+        </button>
+        <button type="button" className={`btn sm ${tab === 'transfers' ? '' : 'ghost'}`} onClick={() => setTab('transfers')}>
+          Nhật ký chuyển kệ ({(data.recentBinTransfers || []).length})
+        </button>
       </div>
 
       {tab === 'balances' && (
         <>
           <div className="filter-bar">
             <div className="f-item">
-              <label>Tìm SKU / Kệ Bin / Lô</label>
+              <label>Tìm mã phụ tùng / vị trí kệ / số lô</label>
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="VD: A1-01, PT-OIL..." />
             </div>
             <div className="f-item" style={{ maxWidth: 180 }}>
@@ -133,12 +257,12 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
                 <option value="KHO-PT03">KHO-PT03</option>
               </select>
             </div>
-            <div className="f-item" style={{ maxWidth: 180 }}>
+            <div className="f-item" style={{ maxWidth: 200 }}>
               <label>Tình trạng hàng</label>
               <select value={condFilter} onChange={(e) => setCondFilter(e.target.value)}>
                 <option value="">Tất cả</option>
-                <option value="Good">Hàng tốt (Good)</option>
-                <option value="Quarantine">Cách ly (Quarantine)</option>
+                <option value="Good">Hàng đạt chuẩn</option>
+                <option value="Quarantine">Khu cách ly hàng lỗi</option>
               </select>
             </div>
             <button type="button" className="btn sm" onClick={load}>Tìm / Lọc</button>
@@ -149,12 +273,12 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
               <table>
                 <thead>
                   <tr>
-                    <th>SKU / Phụ tùng</th>
+                    <th>Mã &amp; tên phụ tùng</th>
                     <th>Kho</th>
-                    <th>Kệ Bin</th>
-                    <th>Lô (Lot)</th>
+                    <th>Vị trí kệ</th>
+                    <th>Số lô</th>
                     <th>Tình trạng</th>
-                    <th className="right">Tồn / Khả dụng</th>
+                    <th className="right">Khả dụng / Tồn</th>
                     <th className="right">Giá trị vốn</th>
                     <th className="right">Thao tác</th>
                   </tr>
@@ -166,7 +290,7 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
                       <td className="mono">{b.warehouseCode}</td>
                       <td className="mono"><b>{b.binCode}</b></td>
                       <td className="mono">{b.lotNo}</td>
-                      <td><StatusBadge status={b.stockCondition} /></td>
+                      <td><ViStatusBadge status={b.stockCondition} /></td>
                       <td className="right tnum"><b>{b.qtyAvailable}</b> / {b.qtyOnHand} {b.unit}</td>
                       <td className="right tnum">{fmtMoney(b.costValue)}</td>
                       <td className="right">
@@ -194,12 +318,12 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
             <table>
               <thead>
                 <tr>
-                  <th>Số Lô / GRN</th>
-                  <th>SKU / Tên phụ tùng</th>
-                  <th>Ngày SX / Hạn SD</th>
+                  <th>Số lô / Phiếu nhập</th>
+                  <th>Mã &amp; tên phụ tùng</th>
+                  <th>Ngày sản xuất / Hạn sử dụng</th>
                   <th>Lần sạc gần nhất</th>
                   <th>Trạng thái</th>
-                  <th className="right">Bảo dưỡng Pin</th>
+                  <th className="right">Bảo dưỡng pin</th>
                 </tr>
               </thead>
               <tbody>
@@ -207,9 +331,9 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
                   <tr key={l.id}>
                     <td className="mono"><b>{l.lotNo}</b><div className="muted">{l.grnNo || '—'}</div></td>
                     <td><b className="mono">{l.partSku}</b><div className="muted">{l.partName}</div></td>
-                    <td className="mono">{fmtDate(l.manufacturedDate)} → {l.expiryDate ? fmtDate(l.expiryDate) : 'Không HSD'}</td>
-                    <td className="mono">{l.lastChargeDate ? `${fmtDate(l.lastChargeDate)} (${l.daysSinceCharge}d trước)` : '—'}</td>
-                    <td><StatusBadge status={l.status} /></td>
+                    <td className="mono">{fmtDate(l.manufacturedDate)} → {l.expiryDate ? fmtDate(l.expiryDate) : 'Không hạn sử dụng'}</td>
+                    <td className="mono">{l.lastChargeDate ? `${fmtDate(l.lastChargeDate)} (${l.daysSinceCharge} ngày trước)` : '—'}</td>
+                    <td><ViStatusBadge status={l.status} /></td>
                     <td className="right">
                       {l.lastChargeDate && (
                         <button type="button" className="btn xs warning" onClick={() => rechargeLot(l.id)}>Sạc bảo dưỡng</button>
@@ -229,7 +353,15 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Mã chuyển</th><th>Thời gian</th><th>SKU</th><th>Kho</th><th>Kệ Nguồn → Đích</th><th className="right">SL</th><th>Lý do</th></tr>
+                <tr>
+                  <th>Mã phiếu chuyển</th>
+                  <th>Thời gian</th>
+                  <th>Mã phụ tùng</th>
+                  <th>Kho</th>
+                  <th>Kệ nguồn → Kệ đích</th>
+                  <th className="right">Số lượng</th>
+                  <th>Lý do</th>
+                </tr>
               </thead>
               <tbody>
                 {(data.recentBinTransfers || []).map((t) => (
@@ -251,7 +383,7 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
 
       {transferModal && (
         <Modal
-          title={`Chuyển Kệ Bin Nội bộ — ${transferModal.partSku}`}
+          title={`Chuyển vị trí kệ nội bộ — ${transferModal.partSku}`}
           small
           onClose={() => setTransferModal(null)}
           footer={
@@ -263,8 +395,8 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
         >
           <form id="btForm" onSubmit={submitTransfer}>
             <div className="form-grid">
-              <div><label>Từ kệ Bin</label><input value={transferModal.fromBinCode} readOnly /></div>
-              <div><label>Đến kệ Bin đích *</label><input value={transferModal.toBinCode} onChange={(e) => setTransferModal({ ...transferModal, toBinCode: e.target.value.toUpperCase() })} required /></div>
+              <div><label>Từ vị trí kệ</label><input value={transferModal.fromBinCode} readOnly /></div>
+              <div><label>Đến vị trí kệ đích *</label><input value={transferModal.toBinCode} onChange={(e) => setTransferModal({ ...transferModal, toBinCode: e.target.value.toUpperCase() })} required /></div>
               <div><label>Số lượng *</label><input type="number" min="1" value={transferModal.qty} onChange={(e) => setTransferModal({ ...transferModal, qty: e.target.value })} required /></div>
               <div><label>Lý do</label><input value={transferModal.reason} onChange={(e) => setTransferModal({ ...transferModal, reason: e.target.value })} /></div>
             </div>
@@ -305,13 +437,13 @@ export function PriceListsPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Bang gia va Chiet khau',
-              ['Bảng giá', 'SKU', 'Tên phụ tùng', 'SL tối thiểu', 'Đơn giá niêm yết', 'CK %', 'Giá Net', 'Giá vốn MAC'],
+              'Bang gia va Chinh sach Chiet khau',
+              ['Bảng giá', 'Mã phụ tùng', 'Tên phụ tùng', 'SL tối thiểu', 'Đơn giá niêm yết', 'Chiết khấu (%)', 'Giá thực tính', 'Giá vốn bình quân'],
               (data.items || []).map((i) => [i.priceListCode, i.partSku, i.partName, i.minQty, i.unitPrice, i.discountPct, i.netPrice, i.costPrice])
             )
           }
         >
-          Xuất Excel bảng
+          Xuất Excel bảng giá
         </button>
         <button
           type="button"
@@ -319,19 +451,19 @@ export function PriceListsPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'CHINH SACH BANG GIA & CHIET KHAU B2B',
-              ['Bảng giá', 'SKU', 'SL Min', 'Đơn giá', 'CK %', 'Giá Net', 'Cảnh báo vốn'],
-              (data.items || []).map((i) => [i.priceListCode, i.partSku, i.minQty, fmtMoney(i.unitPrice), `${i.discountPct}%`, fmtMoney(i.netPrice), i.belowCostWarning ? 'DƯỚI VỐN' : 'Đạt'])
+              'CHINH SACH BANG GIA & CHIET KHAU BAN SI DAI LY',
+              ['Bảng giá', 'Mã phụ tùng', 'SL tối thiểu', 'Đơn giá', 'Chiết khấu', 'Giá thực tính', 'Cảnh báo vốn'],
+              (data.items || []).map((i) => [i.priceListCode, i.partSku, i.minQty, fmtMoney(i.unitPrice), `${i.discountPct}%`, fmtMoney(i.netPrice), i.belowCostWarning ? 'Dưới giá vốn' : 'Đạt'])
             )
           }
         >
-          In PDF bảng
+          In PDF bảng giá
         </button>
         <button type="button" className="btn ghost sm" onClick={() => setItemModal({ priceListCode: data.priceLists[0]?.code || 'PL-DEALER-TIER1', partSku: parts[0]?.sku || 'PT-OIL-5W30', minQty: 10, unitPrice: parts[0]?.price || 250000, discountPct: 12 })}>
-          + Thêm giá SKU bậc thang
+          + Thêm đơn giá bậc thang
         </button>
         <button type="button" className="btn sm" onClick={() => setPlModal({ code: '', name: '', channel: 'Dealer_B2B', discountDefaultPct: 10, isActive: true })}>
-          + Tạo Bảng giá mới
+          + Tạo bảng giá mới
         </button>
       </>
     );
@@ -356,7 +488,7 @@ export function PriceListsPage({ setSubbarActions, flash }) {
     try {
       const r = await api('/api/v1/master/price-list-items', { method: 'POST', body: { ...itemModal, minQty: Number(itemModal.minQty || 1), unitPrice: Number(itemModal.unitPrice || 0), discountPct: Number(itemModal.discountPct || 0) } });
       setItemModal(null);
-      flash(true, r.belowCostWarning ? 'Đã lưu — CẢNH BÁO: Giá Net đang thấp hơn Giá vốn MAC!' : 'Đã lưu đơn giá bậc thang.');
+      flash(true, r.belowCostWarning ? 'Đã lưu — CẢNH BÁO: Giá thực tính đang thấp hơn giá vốn bình quân!' : 'Đã lưu đơn giá bậc thang.');
       load();
     } catch (err) {
       if (err.message !== 'AUTH_REQUIRED') flash(false, err.message);
@@ -368,9 +500,9 @@ export function PriceListsPage({ setSubbarActions, flash }) {
       <div className="kpi-grid">
         {(data.priceLists || []).map((pl) => (
           <div className="kpi" key={pl.id}>
-            <div className="kpi-label"><span className="mono">{pl.code}</span> · {pl.channel}</div>
+            <div className="kpi-label"><span className="mono">{pl.code}</span> · {VI_CHANNEL[pl.channel] || pl.channel}</div>
             <div className="kpi-val" style={{ fontSize: 16 }}>{pl.name}</div>
-            <div className="kpi-sub">Chiết khấu chuẩn: <b>{pl.discountDefaultPct}%</b> · {pl.isActive ? 'Đang áp dụng' : 'Ngưng'}</div>
+            <div className="kpi-sub">Chiết khấu chuẩn: <b>{pl.discountDefaultPct}%</b> · {pl.isActive ? 'Đang áp dụng' : 'Ngưng áp dụng'}</div>
           </div>
         ))}
       </div>
@@ -380,9 +512,14 @@ export function PriceListsPage({ setSubbarActions, flash }) {
           <table>
             <thead>
               <tr>
-                <th>Bảng giá</th><th>SKU / Tên phụ tùng</th><th className="right">SL tối thiểu</th>
-                <th className="right">Giá niêm yết</th><th className="right">CK %</th>
-                <th className="right">Giá Net áp dụng</th><th className="right">Giá vốn MAC</th><th>Kiểm soát biên LN</th>
+                <th>Bảng giá</th>
+                <th>Mã &amp; tên phụ tùng</th>
+                <th className="right">SL tối thiểu</th>
+                <th className="right">Giá niêm yết</th>
+                <th className="right">Chiết khấu</th>
+                <th className="right">Giá thực tính</th>
+                <th className="right">Giá vốn bình quân</th>
+                <th>Kiểm soát biên lợi nhuận</th>
               </tr>
             </thead>
             <tbody>
@@ -405,24 +542,31 @@ export function PriceListsPage({ setSubbarActions, flash }) {
       </div>
 
       {plModal && (
-        <Modal title="Bảng giá mới" small onClose={() => setPlModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setPlModal(null)}>Hủy</button><button type="submit" form="plForm" className="btn sm">Lưu</button></>}>
+        <Modal title="Tạo bảng giá mới" small onClose={() => setPlModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setPlModal(null)}>Hủy</button><button type="submit" form="plForm" className="btn sm">Lưu</button></>}>
           <form id="plForm" onSubmit={savePl}>
-            <div style={{ marginBottom: 10 }}><label>Mã Bảng giá *</label><input value={plModal.code} onChange={(e) => setPlModal({ ...plModal, code: e.target.value.toUpperCase() })} required /></div>
-            <div style={{ marginBottom: 10 }}><label>Tên Bảng giá *</label><input value={plModal.name} onChange={(e) => setPlModal({ ...plModal, name: e.target.value })} required /></div>
-            <div style={{ marginBottom: 10 }}><label>Kênh áp dụng</label><select value={plModal.channel} onChange={(e) => setPlModal({ ...plModal, channel: e.target.value })}><option value="Dealer_B2B">Đại lý B2B</option><option value="Workshop_Retail">Xưởng Dịch vụ</option><option value="Warranty">Bảo hành Hãng</option></select></div>
+            <div style={{ marginBottom: 10 }}><label>Mã bảng giá *</label><input value={plModal.code} onChange={(e) => setPlModal({ ...plModal, code: e.target.value.toUpperCase() })} required /></div>
+            <div style={{ marginBottom: 10 }}><label>Tên bảng giá *</label><input value={plModal.name} onChange={(e) => setPlModal({ ...plModal, name: e.target.value })} required /></div>
+            <div style={{ marginBottom: 10 }}>
+              <label>Kênh áp dụng</label>
+              <select value={plModal.channel} onChange={(e) => setPlModal({ ...plModal, channel: e.target.value })}>
+                <option value="Dealer_B2B">Bán sỉ đại lý</option>
+                <option value="Workshop_Retail">Xưởng dịch vụ</option>
+                <option value="Warranty">Bảo hành hãng</option>
+              </select>
+            </div>
             <div><label>Chiết khấu mặc định (%)</label><input type="number" value={plModal.discountDefaultPct} onChange={(e) => setPlModal({ ...plModal, discountDefaultPct: e.target.value })} /></div>
           </form>
         </Modal>
       )}
 
       {itemModal && (
-        <Modal title="Thêm Đơn giá theo Bảng giá & Bậc SL" small onClose={() => setItemModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setItemModal(null)}>Hủy</button><button type="submit" form="pliForm" className="btn sm">Lưu giá SKU</button></>}>
+        <Modal title="Thêm đơn giá theo bảng giá & bậc số lượng" small onClose={() => setItemModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setItemModal(null)}>Hủy</button><button type="submit" form="pliForm" className="btn sm">Lưu đơn giá</button></>}>
           <form id="pliForm" onSubmit={saveItem}>
             <div style={{ marginBottom: 10 }}><label>Bảng giá</label><select value={itemModal.priceListCode} onChange={(e) => setItemModal({ ...itemModal, priceListCode: e.target.value })}>{data.priceLists.map((pl) => <option key={pl.code} value={pl.code}>{pl.code}</option>)}</select></div>
-            <div style={{ marginBottom: 10 }}><label>SKU Phụ tùng</label><select value={itemModal.partSku} onChange={(e) => setItemModal({ ...itemModal, partSku: e.target.value })}>{parts.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name}</option>)}</select></div>
+            <div style={{ marginBottom: 10 }}><label>Mã phụ tùng</label><select value={itemModal.partSku} onChange={(e) => setItemModal({ ...itemModal, partSku: e.target.value })}>{parts.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name}</option>)}</select></div>
             <div className="form-grid">
-              <div><label>Đơn giá niêm yết (VNĐ) *</label><input type="number" min="1" required value={itemModal.unitPrice} onChange={(e) => setItemModal({ ...itemModal, unitPrice: e.target.value })} /></div>
-              <div><label>SL tối thiểu</label><input type="number" min="1" value={itemModal.minQty} onChange={(e) => setItemModal({ ...itemModal, minQty: e.target.value })} /></div>
+              <div><label>Đơn giá niêm yết (đ) *</label><input type="number" min="1" required value={itemModal.unitPrice} onChange={(e) => setItemModal({ ...itemModal, unitPrice: e.target.value })} /></div>
+              <div><label>Số lượng tối thiểu</label><input type="number" min="1" value={itemModal.minQty} onChange={(e) => setItemModal({ ...itemModal, minQty: e.target.value })} /></div>
               <div><label>Chiết khấu (%)</label><input type="number" min="0" max="90" value={itemModal.discountPct} onChange={(e) => setItemModal({ ...itemModal, discountPct: e.target.value })} /></div>
             </div>
           </form>
@@ -432,7 +576,7 @@ export function PriceListsPage({ setSubbarActions, flash }) {
   );
 }
 
-// ===== 3. DÒNG XE, FITMENT & CHUỖI MÃ THAY THẾ (SUPERSESSION) =====
+// ===== 3. DÒNG XE TƯƠNG THÍCH & MÃ PHỤ TÙNG THAY THẾ =====
 export function FitmentSupersessionPage({ setSubbarActions, flash }) {
   const [data, setData] = useState({ vehicleModels: [], fitments: [], supersessions: [] });
   const [traceSku, setTraceSku] = useState('58101-OLD');
@@ -472,13 +616,13 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Chuoi ma thay the Supersession',
-              ['Mã cũ', 'Mã mới thay thế', 'Chiều', 'Lý do thay thế'],
-              (data.supersessions || []).map((s) => [s.oldSku, s.newSku, s.direction, s.reason])
+              'Chuoi ma phu tung thay the',
+              ['Mã phụ tùng cũ', 'Mã phụ tùng thay thế mới', 'Chiều quy đổi', 'Lý do thay thế'],
+              (data.supersessions || []).map((s) => [s.oldSku, s.newSku, VI_DIRECTION[s.direction] || s.direction, s.reason])
             )
           }
         >
-          Xuất Excel Supersession
+          Xuất Excel mã thay thế
         </button>
         <button
           type="button"
@@ -486,16 +630,16 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'MA THAY THE OEM (SUPERSESSION) & FITMENT DONG XE',
-              ['Mã cũ', 'Mã mới', 'Chiều', 'Lý do'],
-              (data.supersessions || []).map((s) => [s.oldSku, s.newSku, s.direction, s.reason])
+              'DANH SACH MA PHU TUNG THAY THE & TUONG THICH DONG XE',
+              ['Mã cũ', 'Mã mới', 'Chiều quy đổi', 'Lý do kỹ thuật'],
+              (data.supersessions || []).map((s) => [s.oldSku, s.newSku, VI_DIRECTION[s.direction] || s.direction, s.reason])
             )
           }
         >
-          In PDF bảng
+          In PDF mã thay thế
         </button>
         <button type="button" className="btn sm" onClick={() => setSupModal({ oldSku: '', newSku: '', direction: 'OneWay', reason: '' })}>
-          + Khai báo Mã thay thế
+          + Khai báo mã thay thế
         </button>
       </>
     );
@@ -509,7 +653,7 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
     try {
       await api('/api/v1/master/supersessions', { method: 'POST', body: supModal });
       setSupModal(null);
-      flash(true, 'Đã khai báo quy tắc mã thay thế mới.');
+      flash(true, 'Đã khai báo quy tắc mã phụ tùng thay thế mới.');
       load();
     } catch (err) {
       if (err.message !== 'AUTH_REQUIRED') flash(false, err.message);
@@ -520,16 +664,16 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
     <>
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">Bộ dò Chuỗi Mã Thay Thế OEM (Multi-Hop Supersession Chain)</h3>
+          <h3 className="card-title">Bộ dò chuỗi mã phụ tùng thay thế đa cấp</h3>
         </div>
         <div className="row" style={{ marginBottom: 10 }}>
-          <input style={{ maxWidth: 260 }} value={traceSku} onChange={(e) => setTraceSku(e.target.value)} placeholder="Nhập mã cũ (VD: 58101-OLD, PT-BRAKE-PAD)" />
+          <input style={{ maxWidth: 280 }} value={traceSku} onChange={(e) => setTraceSku(e.target.value)} placeholder="Nhập mã cũ (VD: 58101-OLD, PT-BRAKE-PAD)" />
           <button type="button" className="btn sm" onClick={runTrace}>Truy vết mã thay thế →</button>
         </div>
         {traceResult && (
           <div style={{ padding: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8 }}>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>
-              Chuỗi nâng cấp OEM: {traceResult.chain.join('  →  ')}
+              Chuỗi nâng cấp mã hãng: {traceResult.chain.join('  →  ')}
             </div>
             <div className="muted">
               Mã mới nhất: <b className="mono">{traceResult.latestSku}</b> ({traceResult.latestName}) · Tồn khả dụng: <b>{traceResult.latestAvailableQty}</b> · Giá niêm yết: <b>{fmtMoney(traceResult.latestPrice)}</b>
@@ -539,16 +683,23 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
       </div>
 
       <div className="card" style={{ padding: 0 }}>
-        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Danh sách Quy tắc Mã thay thế OEM</h3></div>
+        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Danh sách quy tắc mã phụ tùng thay thế</h3></div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Mã cũ (Discontinued)</th><th>Mã mới thay thế</th><th>Chiều quy đổi</th><th>Lý do kỹ thuật</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Mã cũ (ngưng sản xuất)</th>
+                <th>Mã phụ tùng thay thế mới</th>
+                <th>Chiều quy đổi</th>
+                <th>Lý do kỹ thuật</th>
+              </tr>
+            </thead>
             <tbody>
               {supPag.paged.map((s) => (
                 <tr key={s.id} className="clickable" onClick={() => { setTraceSku(s.oldSku); }}>
                   <td className="mono"><b>{s.oldSku}</b></td>
                   <td className="mono" style={{ color: 'var(--brand)' }}><b>{s.newSku}</b></td>
-                  <td><span className="badge info">{s.direction}</span></td>
+                  <td><span className="badge info">{VI_DIRECTION[s.direction] || s.direction}</span></td>
                   <td>{s.reason}</td>
                 </tr>
               ))}
@@ -559,10 +710,17 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
       </div>
 
       <div className="card" style={{ padding: 0 }}>
-        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Lắp lẫn theo Dòng xe (Vehicle Fitment)</h3></div>
+        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Tương thích lắp đặt theo dòng xe</h3></div>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>SKU</th><th>Dòng xe tương thích</th><th>Vị trí lắp đặt</th><th className="right">SL / Xe</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Mã phụ tùng</th>
+                <th>Dòng xe tương thích</th>
+                <th>Vị trí lắp đặt</th>
+                <th className="right">Số lượng / xe</th>
+              </tr>
+            </thead>
             <tbody>
               {fitPag.paged.map((f) => (
                 <tr key={f.id}>
@@ -579,7 +737,7 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
       </div>
 
       {supModal && (
-        <Modal title="Khai báo Mã thay thế (Supersession)" small onClose={() => setSupModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setSupModal(null)}>Hủy</button><button type="submit" form="supMForm" className="btn sm">Lưu</button></>}>
+        <Modal title="Khai báo mã phụ tùng thay thế" small onClose={() => setSupModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setSupModal(null)}>Hủy</button><button type="submit" form="supMForm" className="btn sm">Lưu</button></>}>
           <form id="supMForm" onSubmit={saveSup}>
             <div style={{ marginBottom: 10 }}><label>Mã phụ tùng cũ *</label><input value={supModal.oldSku} onChange={(e) => setSupModal({ ...supModal, oldSku: e.target.value.toUpperCase() })} required /></div>
             <div style={{ marginBottom: 10 }}><label>Mã thay thế mới *</label><input value={supModal.newSku} onChange={(e) => setSupModal({ ...supModal, newSku: e.target.value.toUpperCase() })} required /></div>
@@ -591,7 +749,7 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
   );
 }
 
-// ===== 4. CẤU HÌNH ĐVT, LÝ DO KIỂM KÊ & NHÀ XE =====
+// ===== 4. CẤU HÌNH ĐƠN VỊ TÍNH, LÝ DO KIỂM KÊ & NHÀ XE =====
 export function ReferenceConfigPage({ setSubbarActions, flash }) {
   const [data, setData] = useState({ units: [], reasons: [], carriers: [] });
   const [tab, setTab] = useState('units');
@@ -610,6 +768,78 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
   }, []);
 
   useEffect(() => {
+    if (tab === 'reasons') {
+      setSubbarActions(
+        <>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'xlsx',
+                'Ly do dieu chinh va kiem ke TT200',
+                ['Mã lý do', 'Diễn giải kiểm kê / điều chỉnh', 'Tài khoản hạch toán TT200', 'Ngưỡng tự duyệt (đ)', 'Phê duyệt 2 cấp'],
+                (data.reasons || []).map((r) => [r.code, r.name, `TK ${r.accountCode}`, r.maxAutoValue, r.requiresApproval ? 'Bắt buộc' : 'Tự động'])
+              )
+            }
+          >
+            Xuất Excel lý do điều chỉnh
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'pdf',
+                'DANH MUC LY DO DIEU CHINH & KIEM KE (TT200)',
+                ['Mã lý do', 'Diễn giải', 'Tài khoản TT200', 'Ngưỡng tự duyệt', 'Phê duyệt'],
+                (data.reasons || []).map((r) => [r.code, r.name, `TK ${r.accountCode}`, fmtMoney(r.maxAutoValue), r.requiresApproval ? 'Bắt buộc' : 'Tự động'])
+              )
+            }
+          >
+            In PDF lý do điều chỉnh
+          </button>
+        </>
+      );
+      return;
+    }
+
+    if (tab === 'carriers') {
+      setSubbarActions(
+        <>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'xlsx',
+                'Danh muc Nha xe va Van chuyen dai ly',
+                ['Mã nhà xe', 'Tên đơn vị vận chuyển', 'Đường dây nóng', 'Thời gian giao (ngày)', 'Thu hộ tiền mặt'],
+                (data.carriers || []).map((c) => [c.code, c.name, c.contactPhone || '', c.avgTransitDays, c.codSupported ? 'Có thu hộ' : 'Không'])
+              )
+            }
+          >
+            Xuất Excel nhà xe
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'pdf',
+                'DANH MUC NHA XE & DON VI VAN CHUYEN DAI LY',
+                ['Mã nhà xe', 'Đơn vị vận chuyển', 'Đường dây nóng', 'Thời gian giao', 'Thu hộ'],
+                (data.carriers || []).map((c) => [c.code, c.name, c.contactPhone || '—', `${c.avgTransitDays} ngày`, c.codSupported ? 'Có thu hộ' : 'Không'])
+              )
+            }
+          >
+            In PDF nhà xe
+          </button>
+        </>
+      );
+      return;
+    }
+
     setSubbarActions(
       <>
         <button
@@ -618,17 +848,13 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Cau hinh DVT Ly do va Nha xe',
-              ['Loại', 'Mã', 'Tên', 'Thông số'],
-              [
-                ...(data.units || []).map((u) => ['ĐVT', u.code, u.name, `1 = ${u.conversionFactor} ${u.baseUnitCode}`]),
-                ...(data.reasons || []).map((r) => ['Lý do ĐC', r.code, r.name, `TK ${r.accountCode}`]),
-                ...(data.carriers || []).map((c) => ['Nhà xe', c.code, c.name, `${c.avgTransitDays}d`]),
-              ]
+              'Danh muc Don vi tinh quy doi',
+              ['Mã đơn vị tính', 'Tên đơn vị tính', 'Đơn vị gốc', 'Hệ số quy đổi', 'Mô tả'],
+              (data.units || []).map((u) => [u.code, u.name, u.baseUnitCode, u.conversionFactor, u.description || ''])
             )
           }
         >
-          Xuất Excel cấu hình
+          Xuất Excel đơn vị tính
         </button>
         <button
           type="button"
@@ -636,38 +862,54 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'DANH MUC DON VI TINH, LY DO DIEU CHINH & NHA XE',
-              ['Phân loại', 'Mã', 'Tên', 'Tham số kế toán / Vận tải'],
-              [
-                ...(data.units || []).map((u) => ['ĐVT', u.code, u.name, `Quy đổi: ${u.conversionFactor} ${u.baseUnitCode}`]),
-                ...(data.reasons || []).map((r) => ['Lý do TT200', r.code, r.name, `TK ${r.accountCode}`]),
-                ...(data.carriers || []).map((c) => ['Nhà xe B2B', c.code, c.name, `${c.avgTransitDays} ngày`]),
-              ]
+              'DANH MUC DON VI TINH QUY DOI',
+              ['Mã ĐVT', 'Tên ĐVT', 'Đơn vị gốc', 'Hệ số quy đổi', 'Mô tả'],
+              (data.units || []).map((u) => [u.code, u.name, u.baseUnitCode, u.conversionFactor, u.description || '—'])
             )
           }
         >
-          In PDF cấu hình
+          In PDF đơn vị tính
         </button>
       </>
     );
-  }, [data]);
+  }, [data, tab]);
 
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}>
-        <button type="button" className={`btn sm ${tab === 'units' ? '' : 'ghost'}`} onClick={() => setTab('units')}>Đơn vị tính quy đổi ({(data.units || []).length})</button>
-        <button type="button" className={`btn sm ${tab === 'reasons' ? '' : 'ghost'}`} onClick={() => setTab('reasons')}>Lý do Điều chỉnh TT200 ({(data.reasons || []).length})</button>
-        <button type="button" className={`btn sm ${tab === 'carriers' ? '' : 'ghost'}`} onClick={() => setTab('carriers')}>Nhà xe / Vận chuyển B2B ({(data.carriers || []).length})</button>
+        <button type="button" className={`btn sm ${tab === 'units' ? '' : 'ghost'}`} onClick={() => setTab('units')}>
+          Đơn vị tính quy đổi ({(data.units || []).length})
+        </button>
+        <button type="button" className={`btn sm ${tab === 'reasons' ? '' : 'ghost'}`} onClick={() => setTab('reasons')}>
+          Lý do điều chỉnh Thông tư 200 ({(data.reasons || []).length})
+        </button>
+        <button type="button" className={`btn sm ${tab === 'carriers' ? '' : 'ghost'}`} onClick={() => setTab('carriers')}>
+          Nhà xe / Vận chuyển đại lý ({(data.carriers || []).length})
+        </button>
       </div>
 
       {tab === 'units' && (
         <div className="card" style={{ padding: 0 }}>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Mã ĐVT</th><th>Tên ĐVT</th><th>ĐVT Gốc</th><th className="right">Hệ số quy đổi</th><th>Mô tả</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Mã đơn vị tính</th>
+                  <th>Tên đơn vị tính</th>
+                  <th>Đơn vị gốc</th>
+                  <th className="right">Hệ số quy đổi</th>
+                  <th>Mô tả</th>
+                </tr>
+              </thead>
               <tbody>
                 {(data.units || []).map((u) => (
-                  <tr key={u.id}><td className="mono"><b>{u.code}</b></td><td>{u.name}</td><td className="mono">{u.baseUnitCode}</td><td className="right tnum"><b>{u.conversionFactor}</b></td><td>{u.description}</td></tr>
+                  <tr key={u.id}>
+                    <td className="mono"><b>{u.code}</b></td>
+                    <td>{u.name}</td>
+                    <td className="mono">{u.baseUnitCode}</td>
+                    <td className="right tnum"><b>{u.conversionFactor}</b></td>
+                    <td>{u.description}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -679,10 +921,24 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
         <div className="card" style={{ padding: 0 }}>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Mã lý do</th><th>Diễn giải kiểm kê / điều chỉnh</th><th>TK Hạch toán TT200</th><th className="right">Ngưỡng tự duyệt</th><th>Phê duyệt 2 cấp</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Mã lý do</th>
+                  <th>Diễn giải kiểm kê / điều chỉnh</th>
+                  <th>Tài khoản hạch toán TT200</th>
+                  <th className="right">Ngưỡng tự duyệt</th>
+                  <th>Phê duyệt 2 cấp</th>
+                </tr>
+              </thead>
               <tbody>
                 {(data.reasons || []).map((r) => (
-                  <tr key={r.id}><td className="mono"><b>{r.code}</b></td><td>{r.name}</td><td className="mono"><b>TK {r.accountCode}</b></td><td className="right tnum">{fmtMoney(r.maxAutoValue)}</td><td>{r.requiresApproval ? 'Bắt buộc' : 'Tự động'}</td></tr>
+                  <tr key={r.id}>
+                    <td className="mono"><b>{r.code}</b></td>
+                    <td>{r.name}</td>
+                    <td className="mono"><b>TK {r.accountCode}</b></td>
+                    <td className="right tnum">{fmtMoney(r.maxAutoValue)}</td>
+                    <td>{r.requiresApproval ? 'Bắt buộc' : 'Tự động'}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>
@@ -694,10 +950,24 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
         <div className="card" style={{ padding: 0 }}>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Mã Nhà xe</th><th>Tên đơn vị vận chuyển</th><th>Hotline</th><th className="right">Thời gian giao</th><th>Thu hộ COD</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Mã nhà xe</th>
+                  <th>Tên đơn vị vận chuyển</th>
+                  <th>Đường dây nóng</th>
+                  <th className="right">Thời gian giao</th>
+                  <th>Thu hộ tiền mặt</th>
+                </tr>
+              </thead>
               <tbody>
                 {(data.carriers || []).map((c) => (
-                  <tr key={c.id}><td className="mono"><b>{c.code}</b></td><td>{c.name}</td><td className="mono">{c.contactPhone || '—'}</td><td className="right tnum">{c.avgTransitDays} ngày</td><td>{c.codSupported ? 'Có COD' : 'Không'}</td></tr>
+                  <tr key={c.id}>
+                    <td className="mono"><b>{c.code}</b></td>
+                    <td>{c.name}</td>
+                    <td className="mono">{c.contactPhone || '—'}</td>
+                    <td className="right tnum">{c.avgTransitDays} ngày</td>
+                    <td>{c.codSupported ? 'Có thu hộ' : 'Không'}</td>
+                  </tr>
                 ))}
               </tbody>
             </table>

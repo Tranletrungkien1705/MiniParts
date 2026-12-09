@@ -5,63 +5,72 @@ import { Modal } from './UiComponents';
 export const NAV_GROUPS = [
   {
     key: 'tier1-plan',
-    label: '1. Đề xuất & Mua hàng (PR/PO)',
+    label: '1. Đề xuất & Đơn mua hàng',
     items: [
-      { path: '/', label: 'Bảng điều hành Kho PT', group: '1. Đề xuất & Mua hàng (PR/PO)' },
-      { path: '/operations/reorder', label: 'Tái đặt hàng Min/Max & ROP', group: '1. Đề xuất & Mua hàng (PR/PO)' },
-      { path: '/operations/purchase-orders', label: 'Đề xuất (PR) & Đơn mua NCC (PO)', group: '1. Đề xuất & Mua hàng (PR/PO)' },
-      { path: '/master/suppliers', label: 'Nhà cung cấp & OEM', group: '1. Đề xuất & Mua hàng (PR/PO)' },
+      { path: '/', label: 'Bảng điều hành Kho phụ tùng', group: '1. Đề xuất & Đơn mua hàng' },
+      { path: '/operations/reorder', label: 'Tái đặt hàng theo định mức tồn', group: '1. Đề xuất & Đơn mua hàng' },
+      { path: '/operations/purchase-orders', label: 'Đề xuất & Đơn mua hàng nhà cung cấp', group: '1. Đề xuất & Đơn mua hàng' },
+      { path: '/master/suppliers', label: 'Nhà cung cấp & Hãng sản xuất', group: '1. Đề xuất & Đơn mua hàng' },
     ],
   },
   {
     key: 'tier2-warehouse',
-    label: '2. Kho Bin, Thay thế & Cấp Xưởng',
+    label: '2. Kho kệ, Mã thay thế & Cấp xưởng',
     items: [
-      { path: '/operations/grn', label: 'Nhận cổng GRN · IQC · Putaway', group: '2. Kho Bin, Thay thế & Cấp Xưởng' },
-      { path: '/master/fitment', label: 'Dòng xe, Fitment & Mã thay thế', group: '2. Kho Bin, Thay thế & Cấp Xưởng' },
-      { path: '/operations/workshop', label: 'Lĩnh phụ tùng Xưởng (RO)', group: '2. Kho Bin, Thay thế & Cấp Xưởng' },
-      { path: '/operations/transfers', label: 'Điều chuyển Kho & PXK-KVCNB', group: '2. Kho Bin, Thay thế & Cấp Xưởng' },
-      { path: '/operations/cycle-counts', label: 'Kiểm kê mù & Duyệt hao hụt', group: '2. Kho Bin, Thay thế & Cấp Xưởng' },
-      { path: '/operations/movements', label: 'Thẻ kho & Nhật ký NXT', group: '2. Kho Bin, Thay thế & Cấp Xưởng' },
+      { path: '/operations/grn', label: 'Phiếu nhập kho · Kiểm tra chất lượng · Cất hàng lên kệ', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/master/fitment', label: 'Dòng xe tương thích & Mã phụ tùng thay thế', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/workshop', label: 'Lĩnh phụ tùng theo Phiếu sửa chữa xưởng', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/transfers', label: 'Điều chuyển kho & Xuất kho nội bộ', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/cycle-counts', label: 'Kiểm kê mù · Khóa kệ & Chênh lệch tồn thực tế', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/movements', label: 'Thẻ kho & Nhật ký Nhập-Xuất-Tồn', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
     ],
   },
   {
     key: 'tier3-finance',
-    label: '3. B2B, Core/RMA & Báo cáo TT200',
+    label: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán',
     items: [
-      { path: '/operations/b2b-orders', label: 'Đơn B2B, TT78 & Trả hàng (RMA)', group: '3. B2B, Core/RMA & Báo cáo TT200' },
-      { path: '/operations/core-returns', label: 'Thu hồi Xác cũ (Core Return)', group: '3. B2B, Core/RMA & Báo cáo TT200' },
-      { path: '/reports/nxt-tt200', label: 'NXT Tổng hợp (TT200 S10/S11)', group: '3. B2B, Core/RMA & Báo cáo TT200' },
-      { path: '/reports/valuation-abc', label: 'Định giá & Ma trận ABC-XYZ', group: '3. B2B, Core/RMA & Báo cáo TT200' },
-      { path: '/reports/aging', label: 'Tuổi tồn & Hàng chậm (>90d)', group: '3. B2B, Core/RMA & Báo cáo TT200' },
-      { path: '/reports/stockout', label: 'Fill Rate, Turnover & Thiếu hàng', group: '3. B2B, Core/RMA & Báo cáo TT200' },
-      { path: '/reports/b2b-ar', label: 'Doanh thu & Công nợ AR B2B', group: '3. B2B, Core/RMA & Báo cáo TT200' },
-      { path: '/reports/vendor-workshop', label: 'Hiệu suất NCC OTIF & Core/Hao hụt', group: '3. B2B, Core/RMA & Báo cáo TT200' },
+      { path: '/operations/b2b-orders', label: 'Đơn bán sỉ đại lý, Hóa đơn điện tử (TT78) & Phiếu trả hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/operations/core-returns', label: 'Thu hồi xác phụ tùng cũ', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/nxt-tt200', label: 'Nhập-Xuất-Tồn tổng hợp (Sổ S10/S11)', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/valuation-abc', label: 'Định giá tồn kho & Phân loại nhóm hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/aging', label: 'Tuổi tồn kho & Hàng chậm luân chuyển (>90 ngày)', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/stockout', label: 'Tỷ lệ đáp ứng, Vòng quay & Thiếu hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/b2b-ar', label: 'Doanh thu & Công nợ phải thu đại lý', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/vendor-workshop', label: 'Hiệu suất giao hàng nhà cung cấp & Hao hụt', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
     ],
   },
   {
     key: 'tier4-master',
-    label: '4. Danh mục Master & Giá B2B',
+    label: '4. Danh mục chuẩn & Bảng giá bán sỉ',
     items: [
-      { path: '/master/parts', label: 'Danh mục Phụ tùng OEM', group: '4. Danh mục Master & Giá B2B' },
-      { path: '/master/warehouses', label: 'Kho hàng & Sơ đồ Kệ Bin', group: '4. Danh mục Master & Giá B2B' },
-      { path: '/master/bin-lots', label: 'Tồn Kho – Kệ Bin – Lô & Pin LFP', group: '4. Danh mục Master & Giá B2B' },
-      { path: '/master/dealers', label: 'Đại lý B2B & Tín dụng', group: '4. Danh mục Master & Giá B2B' },
-      { path: '/master/price-lists', label: 'Bảng giá & Chiết khấu B2B', group: '4. Danh mục Master & Giá B2B' },
-      { path: '/master/categories', label: 'Nhóm phụ tùng & VAT', group: '4. Danh mục Master & Giá B2B' },
-      { path: '/master/config', label: 'ĐVT, Lý do TT200 & Nhà xe', group: '4. Danh mục Master & Giá B2B' },
+      { path: '/master/parts', label: 'Danh mục phụ tùng chính hãng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/warehouses', label: 'Kho hàng & Sơ đồ vị trí kệ', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/bin-lots', label: 'Tồn kho theo kệ, lô & Pin lưu trữ', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/dealers', label: 'Đại lý bán sỉ & Hạn mức tín dụng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/price-lists', label: 'Bảng giá & Chiết khấu bán sỉ đại lý', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/categories', label: 'Nhóm phụ tùng & Thuế giá trị gia tăng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/config', label: 'Đơn vị tính, Lý do chứng từ & Đơn vị vận chuyển', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
     ],
   },
   {
     key: 'tier5-pppt',
-    label: '5. Nghiệp vụ PPPT & Kế toán Kho',
+    label: '5. Nghiệp vụ phân phối & Kế toán kho',
     items: [
-      { path: '/pppt/pricing-requests', label: 'Đổi giá, YC Giá 2 cấp & Job DMS40', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
-      { path: '/pppt/warehouse-shipping', label: 'YC Xuất kho, Phiếu VC & OS&D', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
-      { path: '/pppt/purchase-invoices', label: 'Chứng từ HĐ Mua & Đối khớp 3 bên', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
-      { path: '/pppt/quotations-ar', label: 'Báo giá B2B, Công nợ AR & Credit Note', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
-      { path: '/pppt/accounting-bo', label: 'Khóa kỳ, Bút toán GL & Báo cáo BO/OTIF', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
-      { path: '/pppt/masters-security', label: 'Phân quyền Kho, CKS & Cấu hình HĐĐT', group: '5. Nghiệp vụ PPPT & Kế toán Kho' },
+      { path: '/pppt/pricing-requests', label: 'Đổi giá, Đề nghị giá 2 cấp & Đồng bộ giá', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/warehouse-shipping', label: 'Yêu cầu xuất kho, Phiếu vận chuyển & Khiếu nại thừa/thiếu/hư hỏng', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/purchase-invoices', label: 'Hóa đơn mua hàng & Đối khớp 3 bên', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/quotations-ar', label: 'Báo giá bán sỉ, Công nợ phải thu đại lý & Giảm trừ công nợ', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/accounting-bo', label: 'Khóa kỳ, Bút toán sổ cái & Hàng đặt thiếu chờ bổ sung', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/masters-security', label: 'Phân quyền kho, Chữ ký số & Hóa đơn điện tử', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+    ],
+  },
+  {
+    key: 'tier6-p2',
+    label: '6. Nhập khẩu, Kho thông minh & Chất lượng',
+    items: [
+      { path: '/p2/import-logistics', label: 'Lô nhập khẩu, Thông báo giao hàng trước & Phân bổ chi phí nhập khẩu', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
+      { path: '/p2/warehouse-kits', label: 'Cất hàng lên kệ, Phiếu lấy hàng gộp, Bộ phụ tùng & Số khung xe', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
+      { path: '/p2/quality-recall', label: 'Khiếu nại chất lượng, Thu hồi phụ tùng lỗi & Hóa đơn điện tử (TT78)', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
     ],
   },
 ];
@@ -166,7 +175,7 @@ export function Layout({
             <div className="vc-brand-mark">MP</div>
             <div>
               <div className="vc-brand-name">MiniParts</div>
-              <div className="vc-brand-sub">Chuỗi cung ứng Phụ tùng OEM</div>
+              <div className="vc-brand-sub">Chuỗi cung ứng Phụ tùng chính hãng</div>
             </div>
           </NavLink>
         </div>
@@ -276,7 +285,7 @@ export function Layout({
               ← Cổng 39 App
             </a>
             <a href="/swagger" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              API Docs
+              Tài liệu API
             </a>
           </div>
         </aside>
@@ -333,7 +342,7 @@ export function Layout({
         <Modal title="Tìm nhanh phân hệ (Ctrl+K)" onClose={() => setCmdOpen(false)}>
           <input
             className="cmd-input"
-            placeholder="Gõ tên màn hình (VD: PO, RO, Kho, Kiểm kê, ABC, Đại lý)..."
+            placeholder="Gõ tên màn hình (VD: Đơn mua hàng, Kho, Kiểm kê, Đại lý, Nhập khẩu)..."
             value={cmdQuery}
             onChange={(e) => setCmdQuery(e.target.value)}
             autoFocus
@@ -363,7 +372,7 @@ export function Layout({
 
       {sessionModalOpen && (
         <Modal
-          title="Tài khoản & Tổ chức (MiniSSO Tập trung)"
+          title="Tài khoản & Tổ chức (Đăng nhập tập trung)"
           small
           onClose={() => setSessionModalOpen(false)}
           footer={
@@ -376,7 +385,7 @@ export function Layout({
                   onLogout();
                 }}
               >
-                Đăng xuất SSO
+                Đăng xuất tài khoản
               </button>
               <a
                 href={`${ssoAuthority}/privacy-consent`}
@@ -393,7 +402,7 @@ export function Layout({
                 onClick={() => {
                   localStorage.setItem('miniparts_apikey', apiKeyInput.trim() || 'demo-parts');
                   setSessionModalOpen(false);
-                  flash(true, 'Đã cập nhật API Key kho.');
+                  flash(true, 'Đã cập nhật khóa kết nối kho.');
                 }}
               >
                 Lưu cấu hình kho
@@ -403,7 +412,7 @@ export function Layout({
         >
           <div className="dl">
             <div className="dl-item">
-              <span className="k">Tổ chức (Tenant)</span>
+              <span className="k">Tổ chức</span>
               <span className="v"><b>{session?.tenant || 'VinaCore'}</b></span>
             </div>
             <div className="dl-item">
@@ -416,11 +425,11 @@ export function Layout({
             </div>
             <div className="dl-item">
               <span className="k">Vai trò</span>
-              <span className="v mono">{(session?.roles || []).join(', ') || 'User'}</span>
+              <span className="v mono">{(session?.roles || []).join(', ') || 'Người dùng'}</span>
             </div>
           </div>
           <div>
-            <label>Mã Kho mặc định (API Key)</label>
+            <label>Khóa kết nối kho mặc định</label>
             <input value={apiKeyInput} onChange={(e) => setApiKeyInput(e.target.value)} />
           </div>
         </Modal>

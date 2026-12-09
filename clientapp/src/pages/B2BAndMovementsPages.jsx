@@ -1,8 +1,42 @@
 import React, { useEffect, useState } from 'react';
 import { api, downloadExport, exportCurrentTable, fmtDT, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, StatusBadge, usePagination } from '../components/UiComponents';
+import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
 
-// ===== 1. ĐƠN HÀNG ĐẠI LÝ B2B =====
+const VI_STATUS = {
+  Draft: ['Bản nháp', 'secondary'],
+  Confirmed: ['Đã xác nhận & trừ kho', 'info'],
+  Shipped: ['Đã xuất giao', 'success'],
+  Cancelled: ['Đã hủy', 'danger'],
+  Requested: ['Yêu cầu mới', 'warning'],
+  Restocked: ['Đã nhập hoàn kho', 'success'],
+  CreditIssued: ['Đã giảm trừ công nợ', 'primary'],
+  Normal: ['Bình thường', 'success'],
+  Warning: ['Cảnh báo công nợ', 'warning'],
+  Blocked: ['Khóa tín dụng', 'danger'],
+  IN: ['Nhập kho (+)', 'success'],
+  OUT: ['Xuất kho (-)', 'warning'],
+  ADJUST: ['Điều chỉnh', 'primary'],
+  ORDER_OUT: ['Xuất đơn bán sỉ đại lý', 'info'],
+  ORDER_CANCEL: ['Hoàn kho hủy đơn', 'secondary'],
+  PO_IN: ['Nhập từ đơn mua hàng (+)', 'success'],
+  WORKSHOP_OUT: ['Xuất xưởng sửa chữa (-)', 'warning'],
+  WORKSHOP_RETURN: ['Hoàn trả từ xưởng (+)', 'primary'],
+  TRANSFER_OUT: ['Xuất điều chuyển (-)', 'info'],
+  TRANSFER_IN: ['Nhận điều chuyển (+)', 'success'],
+  CYCLE_ADJUST: ['Điều chỉnh kiểm kê', 'primary'],
+  RMA_IN: ['Nhập hàng đại lý trả lại (+)', 'primary'],
+};
+
+function viStatusLabel(code) {
+  return VI_STATUS[code]?.[0] || code || '—';
+}
+
+function ViStatusBadge({ status }) {
+  const [label, cls] = VI_STATUS[status] || [status || '—', 'secondary'];
+  return <span className={`badge ${cls}`}>{label}</span>;
+}
+
+// ===== 1. ĐƠN HÀNG BÁN SỈ ĐẠI LÝ =====
 export function B2BOrdersPage({ setSubbarActions, flash }) {
   const [items, setItems] = useState([]);
   const [dealers, setDealers] = useState([]);
@@ -41,6 +75,45 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
   }, [statusFilter, dealerFilter]);
 
   useEffect(() => {
+    if (tab === 'rma') {
+      setSubbarActions(
+        <>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'xlsx',
+                'Phieu tra hang va Giam tru cong no Dai ly',
+                ['Số phiếu trả', 'Đơn hàng gốc', 'Mã đại lý', 'Lý do trả hàng', 'Giá trị hoàn (đ)', 'Trạng thái'],
+                rmas.map((r) => [r.rmaNo, r.orderNo, r.dealerCode, r.reason, r.totalRefund, viStatusLabel(r.status)])
+              )
+            }
+          >
+            Xuất Excel phiếu trả hàng
+          </button>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() =>
+              exportCurrentTable(
+                'pdf',
+                'DANH SACH PHIEU TRA HANG & GIAM TRU CONG NO DAI LY',
+                ['Số phiếu trả', 'Đơn gốc', 'Đại lý', 'Lý do trả hàng', 'Giá trị hoàn', 'Trạng thái'],
+                rmas.map((r) => [r.rmaNo, r.orderNo, r.dealerCode, r.reason, fmtMoney(r.totalRefund), viStatusLabel(r.status)])
+              )
+            }
+          >
+            In PDF phiếu trả hàng
+          </button>
+          <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
+            + Tạo đơn bán sỉ đại lý
+          </button>
+        </>
+      );
+      return;
+    }
+
     setSubbarActions(
       <>
         <button
@@ -49,9 +122,9 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'xlsx',
-              'Don hang Dai ly B2B',
-              ['Số đơn', 'Đại lý', 'Trạng thái', 'Tổng tiền (đ)', 'Ngày tạo', 'Xác nhận', 'Xuất giao'],
-              items.map((o) => [o.orderNo, o.dealerCode, o.status, o.total, fmtDT(o.createdAt), fmtDT(o.confirmedAt), fmtDT(o.shippedAt)])
+              'Don hang ban si Dai ly',
+              ['Số đơn hàng', 'Đại lý', 'Trạng thái', 'Tổng tiền (đ)', 'Ngày tạo', 'Xác nhận', 'Xuất giao'],
+              items.map((o) => [o.orderNo, o.dealerCode, viStatusLabel(o.status), o.total, fmtDT(o.createdAt), fmtDT(o.confirmedAt), fmtDT(o.shippedAt)])
             )
           }
         >
@@ -63,20 +136,20 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
           onClick={() =>
             exportCurrentTable(
               'pdf',
-              'DANH SACH DON HANG DAI LY B2B',
-              ['Số đơn', 'Đại lý', 'Trạng thái', 'Tổng tiền', 'Ngày tạo'],
-              items.map((o) => [o.orderNo, o.dealerCode, o.status, fmtMoney(o.total), fmtDT(o.createdAt)])
+              'DANH SACH DON HANG BAN SI DAI LY',
+              ['Số đơn hàng', 'Đại lý', 'Trạng thái', 'Tổng tiền', 'Ngày tạo'],
+              items.map((o) => [o.orderNo, o.dealerCode, viStatusLabel(o.status), fmtMoney(o.total), fmtDT(o.createdAt)])
             )
           }
         >
           In PDF đơn hàng
         </button>
         <button type="button" className="btn sm" onClick={() => setCreateOpen(true)}>
-          + Tạo đơn B2B mới
+          + Tạo đơn bán sỉ đại lý
         </button>
       </>
     );
-  }, [items]);
+  }, [items, rmas, tab]);
 
   const pag = usePagination(items, 15);
   const rmaPag = usePagination(rmas, 15);
@@ -100,11 +173,11 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
   }
 
   async function overrideCredit(orderNo) {
-    const reason = window.prompt('Nhập lý do duyệt ngoại lệ công nợ (Credit Override):', 'Khách hàng VIP cam kết thanh toán trong 48h');
+    const reason = window.prompt('Nhập lý do duyệt ngoại lệ vượt hạn mức công nợ:', 'Khách hàng thân thiết cam kết thanh toán trong 48 giờ');
     if (!reason) return;
     try {
       await api(`/api/orders/${encodeURIComponent(orderNo)}/override-credit`, { method: 'POST', body: { reason, confirmImmediately: true } });
-      flash(true, `Đã duyệt ngoại lệ tín dụng cho ${orderNo}. Bây giờ có thể Xác nhận & Trừ kho.`);
+      flash(true, `Đã duyệt ngoại lệ tín dụng cho ${orderNo}. Bây giờ có thể xác nhận và trừ kho.`);
       await openDetail(orderNo);
       load();
     } catch (e) {
@@ -115,7 +188,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
   async function createRmaFromOrder(ord) {
     const line = (ord.lines || [])[0];
     if (!line) return;
-    const reason = window.prompt(`Tạo phiếu trả hàng (RMA) cho đơn ${ord.orderNo} — Lý do trả:`, 'Đại lý đặt nhầm mã / dư tồn');
+    const reason = window.prompt(`Tạo phiếu trả hàng cho đơn ${ord.orderNo} — Lý do trả:`, 'Đại lý đặt nhầm mã hoặc dư tồn kho');
     if (!reason) return;
     try {
       const r = await api('/api/v1/sales-returns', {
@@ -134,7 +207,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
   async function processRma(rmaNo, action) {
     try {
       await api(`/api/v1/sales-returns/${encodeURIComponent(rmaNo)}/${action}`, { method: 'POST' });
-      flash(true, action === 'restock' ? `Đã nhập hoàn kho & giảm công nợ cho ${rmaNo}.` : `Đã phát hành giảm trừ công nợ cho ${rmaNo}.`);
+      flash(true, action === 'restock' ? `Đã nhập hoàn kho & giảm công nợ cho ${rmaNo}.` : `Đã phát hành phiếu giảm trừ công nợ cho ${rmaNo}.`);
       load();
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
@@ -160,7 +233,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
         body: { dealerCode: form.dealerCode, note: form.note || null, lines: form.lines.map((l) => ({ sku: l.sku, qty: Number(l.qty || 1) })) },
       });
       setCreateOpen(false);
-      flash(true, 'Đã tạo đơn hàng B2B (Draft).');
+      flash(true, 'Đã tạo đơn hàng bán sỉ đại lý ở trạng thái bản nháp.');
       load();
     } catch (err) {
       if (err.message !== 'AUTH_REQUIRED') flash(false, err.message);
@@ -170,8 +243,12 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
   return (
     <>
       <div className="row" style={{ marginBottom: 12 }}>
-        <button type="button" className={`btn sm ${tab === 'orders' ? '' : 'ghost'}`} onClick={() => setTab('orders')}>Đơn hàng Đại lý B2B ({items.length})</button>
-        <button type="button" className={`btn sm ${tab === 'rma' ? '' : 'ghost'}`} onClick={() => setTab('rma')}>Hàng trả lại B2B / RMA ({rmas.length})</button>
+        <button type="button" className={`btn sm ${tab === 'orders' ? '' : 'ghost'}`} onClick={() => setTab('orders')}>
+          Đơn hàng bán sỉ đại lý ({items.length})
+        </button>
+        <button type="button" className={`btn sm ${tab === 'rma' ? '' : 'ghost'}`} onClick={() => setTab('rma')}>
+          Phiếu trả hàng &amp; Giảm trừ công nợ ({rmas.length})
+        </button>
       </div>
 
       {tab === 'rma' ? (
@@ -179,7 +256,15 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>Số RMA</th><th>Đơn gốc</th><th>Đại lý</th><th>Lý do trả hàng</th><th className="right">Giá trị hoàn</th><th>Trạng thái</th><th className="right">Xử lý</th></tr>
+                <tr>
+                  <th>Số phiếu trả hàng</th>
+                  <th>Đơn hàng gốc</th>
+                  <th>Đại lý</th>
+                  <th>Lý do trả hàng</th>
+                  <th className="right">Giá trị hoàn</th>
+                  <th>Trạng thái</th>
+                  <th className="right">Xử lý</th>
+                </tr>
               </thead>
               <tbody>
                 {rmaPag.paged.map((r) => (
@@ -189,13 +274,17 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
                     <td className="mono">{r.dealerCode}</td>
                     <td>{r.reason}</td>
                     <td className="right tnum"><b>{fmtMoney(r.totalRefund)}</b></td>
-                    <td><StatusBadge status={r.status} /></td>
+                    <td><ViStatusBadge status={r.status} /></td>
                     <td className="right">
                       {r.status === 'Requested' && (
-                        <button type="button" className="btn xs success" onClick={() => processRma(r.rmaNo, 'restock')}>Nhập hoàn kho &amp; Trừ nợ</button>
+                        <button type="button" className="btn xs success" onClick={() => processRma(r.rmaNo, 'restock')}>
+                          Nhập hoàn kho &amp; trừ nợ
+                        </button>
                       )}
                       {r.status === 'Restocked' && (
-                        <button type="button" className="btn xs info" onClick={() => processRma(r.rmaNo, 'credit')}>Chốt Credit Note</button>
+                        <button type="button" className="btn xs info" onClick={() => processRma(r.rmaNo, 'credit')}>
+                          Chốt phiếu giảm trừ công nợ
+                        </button>
                       )}
                     </td>
                   </tr>
@@ -208,91 +297,87 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
       ) : (
         <>
           <div className="filter-bar">
-        <div className="f-item" style={{ maxWidth: 220 }}>
-          <label>Trạng thái đơn</label>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="">Tất cả</option>
-            <option value="Draft">Draft (Đơn nháp)</option>
-            <option value="Confirmed">Confirmed (Đã xác nhận)</option>
-            <option value="Shipped">Shipped (Đã xuất giao)</option>
-            <option value="Cancelled">Cancelled (Đã hủy)</option>
-          </select>
-        </div>
-        <div className="f-item" style={{ maxWidth: 240 }}>
-          <label>Đại lý B2B</label>
-          <select value={dealerFilter} onChange={(e) => setDealerFilter(e.target.value)}>
-            <option value="">Tất cả đại lý</option>
-            {dealers.map((d) => (
-              <option key={d.dealerCode} value={d.dealerCode}>
-                {d.dealerCode} — {d.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+            <div className="f-item" style={{ maxWidth: 220 }}>
+              <label>Trạng thái đơn</label>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+                <option value="">Tất cả</option>
+                <option value="Draft">Bản nháp</option>
+                <option value="Confirmed">Đã xác nhận &amp; trừ kho</option>
+                <option value="Shipped">Đã xuất giao</option>
+                <option value="Cancelled">Đã hủy</option>
+              </select>
+            </div>
+            <div className="f-item" style={{ maxWidth: 240 }}>
+              <label>Đại lý bán sỉ</label>
+              <select value={dealerFilter} onChange={(e) => setDealerFilter(e.target.value)}>
+                <option value="">Tất cả đại lý</option>
+                {dealers.map((d) => (
+                  <option key={d.dealerCode} value={d.dealerCode}>
+                    {d.dealerCode} — {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Số Đơn hàng</th>
-                <th>Đại lý đặt</th>
-                <th className="right">Tổng tiền</th>
-                <th>Ngày tạo</th>
-                <th>Trạng thái</th>
-                <th className="right">Phiếu in</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pag.paged.map((o) => (
-                <tr key={o.orderNo} className="clickable" onClick={() => openDetail(o.orderNo)}>
-                  <td className="mono">
-                    <b>{o.orderNo}</b>
-                  </td>
-                  <td className="mono">{o.dealerCode}</td>
-                  <td className="right tnum">
-                    <b>{fmtMoney(o.total)}</b>
-                  </td>
-                  <td className="mono">{fmtDT(o.createdAt)}</td>
-                  <td>
-                    <StatusBadge status={o.status} />
-                  </td>
-                  <td className="right" onClick={(e) => e.stopPropagation()}>
-                    <div className="row" style={{ justifyContent: 'flex-end' }}>
-                      <button
-                        type="button"
-                        className="btn xs ghost"
-                        onClick={() => openTt78Xml(o.orderNo)}
-                      >
-                        XML TT78
-                      </button>
-                      <button
-                        type="button"
-                        className="btn xs ghost"
-                        onClick={() =>
-                          downloadExport(`/api/v1/export/orders/${encodeURIComponent(o.orderNo)}/slip.pdf`, `phieu-dat-phu-tung-${o.orderNo}.pdf`).catch(
-                            (err) => flash(false, err.message)
-                          )
-                        }
-                      >
-                        In PDF
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <PaginationBar {...pag} onPageChange={pag.setPage} onPageSizeChange={pag.setPageSize} />
-      </div>
-      </>
+          <div className="card" style={{ padding: 0 }}>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Số đơn hàng</th>
+                    <th>Đại lý đặt</th>
+                    <th className="right">Tổng tiền</th>
+                    <th>Ngày tạo</th>
+                    <th>Trạng thái</th>
+                    <th className="right">Chứng từ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pag.paged.map((o) => (
+                    <tr key={o.orderNo} className="clickable" onClick={() => openDetail(o.orderNo)}>
+                      <td className="mono">
+                        <b>{o.orderNo}</b>
+                      </td>
+                      <td className="mono">{o.dealerCode}</td>
+                      <td className="right tnum">
+                        <b>{fmtMoney(o.total)}</b>
+                      </td>
+                      <td className="mono">{fmtDT(o.createdAt)}</td>
+                      <td>
+                        <ViStatusBadge status={o.status} />
+                      </td>
+                      <td className="right" onClick={(e) => e.stopPropagation()}>
+                        <div className="row" style={{ justifyContent: 'flex-end' }}>
+                          <button type="button" className="btn xs ghost" onClick={() => openTt78Xml(o.orderNo)}>
+                            HĐĐT XML
+                          </button>
+                          <button
+                            type="button"
+                            className="btn xs ghost"
+                            onClick={() =>
+                              downloadExport(`/api/v1/export/orders/${encodeURIComponent(o.orderNo)}/slip.pdf`, `phieu-dat-phu-tung-${o.orderNo}.pdf`).catch(
+                                (err) => flash(false, err.message)
+                              )
+                            }
+                          >
+                            In phiếu PDF
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <PaginationBar {...pag} onPageChange={pag.setPage} onPageSizeChange={pag.setPageSize} />
+          </div>
+        </>
       )}
 
       {selected && (
         <Drawer
-          title={`Đơn phụ tùng ${selected.orderNo}`}
+          title={`Đơn hàng phụ tùng ${selected.orderNo}`}
           onClose={() => setSelected(null)}
           footer={
             <>
@@ -300,7 +385,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
                 Đóng
               </button>
               <button type="button" className="btn ghost sm" onClick={() => openTt78Xml(selected.orderNo)}>
-                Xem XML TT78
+                Xem HĐĐT XML (TT78)
               </button>
               <button
                 type="button"
@@ -321,9 +406,9 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
                     </button>
                   )}
                   <button type="button" className="btn sm" onClick={() => act(selected.orderNo, 'confirm', 'Đã xác nhận đơn, kiểm tra tín dụng và trừ tồn kho.')}>
-                    Xác nhận &amp; Trừ kho
+                    Xác nhận &amp; trừ kho
                   </button>
-                  <button type="button" className="btn danger sm" onClick={() => act(selected.orderNo, 'cancel', 'Đã hủy đơn.')}>
+                  <button type="button" className="btn danger sm" onClick={() => act(selected.orderNo, 'cancel', 'Đã hủy đơn hàng.')}>
                     Hủy đơn
                   </button>
                 </>
@@ -334,13 +419,13 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
                     Xuất giao đại lý
                   </button>
                   <button type="button" className="btn danger sm" onClick={() => act(selected.orderNo, 'cancel', 'Đã hủy đơn & hoàn kho.')}>
-                    Hủy &amp; Hoàn kho
+                    Hủy &amp; hoàn kho
                   </button>
                 </>
               )}
               {selected.status === 'Shipped' && (
                 <button type="button" className="btn warning sm" onClick={() => createRmaFromOrder(selected)}>
-                  Tạo Trả hàng (RMA)
+                  Tạo phiếu trả hàng
                 </button>
               )}
             </>
@@ -360,7 +445,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
             <div className="dl-item">
               <span className="k">Trạng thái</span>
               <span className="v">
-                <StatusBadge status={selected.status} />
+                <ViStatusBadge status={selected.status} />
               </span>
             </div>
           </div>
@@ -370,9 +455,9 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
             <table>
               <thead>
                 <tr>
-                  <th>SKU</th>
+                  <th>Mã phụ tùng</th>
                   <th>Tên phụ tùng</th>
-                  <th className="right">SL</th>
+                  <th className="right">Số lượng</th>
                   <th className="right">Đơn giá</th>
                   <th className="right">Thành tiền</th>
                 </tr>
@@ -397,7 +482,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
 
       {createOpen && (
         <Modal
-          title="Tạo Đơn đặt phụ tùng Đại lý (B2B)"
+          title="Tạo đơn đặt phụ tùng bán sỉ đại lý"
           onClose={() => setCreateOpen(false)}
           footer={
             <>
@@ -405,7 +490,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
                 Hủy
               </button>
               <button type="submit" form="b2bForm" className="btn sm">
-                Tạo đơn B2B
+                Tạo đơn đại lý
               </button>
             </>
           }
@@ -413,21 +498,21 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
           <form id="b2bForm" onSubmit={createOrder}>
             <div className="form-grid" style={{ marginBottom: 12 }}>
               <div>
-                <label>Đại lý B2B *</label>
+                <label>Đại lý bán sỉ *</label>
                 <select value={form.dealerCode} onChange={(e) => setForm({ ...form, dealerCode: e.target.value })}>
                   {dealers.map((d) => (
                     <option key={d.dealerCode} value={d.dealerCode}>
-                      {d.dealerCode} — {d.name} ({d.creditStatus})
+                      {d.dealerCode} — {d.name} ({viStatusLabel(d.creditStatus)})
                     </option>
                   ))}
                 </select>
               </div>
               <div>
-                <label>Ghi chú đơn</label>
+                <label>Ghi chú đơn hàng</label>
                 <input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Giao chành xe / bến xe..." />
               </div>
             </div>
-            <div className="section-h">Giỏ hàng phụ tùng (Nhiều dòng)</div>
+            <div className="section-h">Danh sách phụ tùng đặt mua</div>
             {form.lines.map((ln, idx) => (
               <div className="row" key={idx} style={{ marginBottom: 8 }}>
                 <select
@@ -479,10 +564,10 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
       )}
 
       {xmlPreview && (
-        <Modal title={`Hóa đơn điện tử TT78 2.1.0 — ${xmlPreview.docNo}`} onClose={() => setXmlPreview(null)}>
+        <Modal title={`Hóa đơn điện tử Thông tư 78 (2.1.0) — ${xmlPreview.docNo}`} onClose={() => setXmlPreview(null)}>
           <div className="row" style={{ marginBottom: 10 }}>
             <span className="badge primary">Mẫu số: {xmlPreview.mauSo}</span>
-            <span className="badge success">{xmlPreview.passedAll ? 'Đạt chuẩn TT78' : 'Cảnh báo'}</span>
+            <span className="badge success">{xmlPreview.passedAll ? 'Đạt chuẩn Thông tư 78' : 'Cảnh báo'}</span>
             <span className="tnum">Tổng thanh toán: <b>{fmtMoney(xmlPreview.grandTotal)}</b></span>
           </div>
           <div style={{ marginBottom: 10, fontSize: 12 }}>
@@ -531,12 +616,12 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
             exportCurrentTable(
               'xlsx',
               'The kho Nhap Xuat Ton',
-              ['Thời gian', 'SKU', 'Tên phụ tùng', 'Loại GD', 'Số lượng', 'Tồn sau', 'Chứng từ', 'Kho', 'Diễn giải'],
-              items.map((m) => [fmtDT(m.at), m.sku, m.partName, m.movementType, m.qty, m.balanceAfter, m.refNo || '', m.warehouseCode, m.note || ''])
+              ['Thời gian', 'Mã phụ tùng', 'Tên phụ tùng', 'Loại giao dịch', 'Số lượng', 'Tồn sau', 'Chứng từ', 'Kho', 'Diễn giải'],
+              items.map((m) => [fmtDT(m.at), m.sku, m.partName, viStatusLabel(m.movementType), m.qty, m.balanceAfter, m.refNo || '', m.warehouseCode, m.note || ''])
             )
           }
         >
-          Xuất Excel Thẻ kho
+          Xuất Excel thẻ kho
         </button>
         <button
           type="button"
@@ -545,12 +630,12 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
             exportCurrentTable(
               'pdf',
               'SO THE KHO & NHAT KY NHAP XUAT TON',
-              ['Thời gian', 'SKU', 'Loại GD', 'SL', 'Tồn sau', 'Chứng từ', 'Kho'],
-              items.slice(0, 120).map((m) => [fmtDT(m.at), m.sku, m.movementType, m.qty > 0 ? `+${m.qty}` : `${m.qty}`, m.balanceAfter, m.refNo || '—', m.warehouseCode])
+              ['Thời gian', 'Mã phụ tùng', 'Loại giao dịch', 'Số lượng', 'Tồn sau', 'Chứng từ', 'Kho'],
+              items.slice(0, 120).map((m) => [fmtDT(m.at), m.sku, viStatusLabel(m.movementType), m.qty > 0 ? `+${m.qty}` : `${m.qty}`, m.balanceAfter, m.refNo || '—', m.warehouseCode])
             )
           }
         >
-          In PDF Thẻ kho
+          In PDF thẻ kho
         </button>
       </>
     );
@@ -562,23 +647,23 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
     <>
       <div className="filter-bar">
         <div className="f-item">
-          <label>Lọc theo mã SKU</label>
+          <label>Lọc theo mã phụ tùng</label>
           <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="VD: PT-OIL-5W30..." />
         </div>
-        <div className="f-item" style={{ maxWidth: 210 }}>
+        <div className="f-item" style={{ maxWidth: 230 }}>
           <label>Loại giao dịch</label>
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            <option value="">Tất cả loại GD</option>
-            <option value="IN">IN (Nhập kho)</option>
-            <option value="OUT">OUT (Xuất kho)</option>
-            <option value="PO_IN">PO_IN (Nhập PO NCC)</option>
-            <option value="WORKSHOP_OUT">WORKSHOP_OUT (Xuất Xưởng RO)</option>
-            <option value="WORKSHOP_RETURN">WORKSHOP_RETURN (Trả từ RO)</option>
-            <option value="TRANSFER_OUT">TRANSFER_OUT (Xuất điều chuyển)</option>
-            <option value="TRANSFER_IN">TRANSFER_IN (Nhận điều chuyển)</option>
-            <option value="CYCLE_ADJUST">CYCLE_ADJUST (Kiểm kê)</option>
-            <option value="ORDER_OUT">ORDER_OUT (Xuất B2B)</option>
-            <option value="RMA_IN">RMA_IN (Trả hàng B2B)</option>
+            <option value="">Tất cả loại giao dịch</option>
+            <option value="IN">Nhập kho (+)</option>
+            <option value="OUT">Xuất kho (-)</option>
+            <option value="PO_IN">Nhập từ đơn mua hàng (+)</option>
+            <option value="WORKSHOP_OUT">Xuất xưởng sửa chữa (-)</option>
+            <option value="WORKSHOP_RETURN">Hoàn trả từ xưởng (+)</option>
+            <option value="TRANSFER_OUT">Xuất điều chuyển (-)</option>
+            <option value="TRANSFER_IN">Nhận điều chuyển (+)</option>
+            <option value="CYCLE_ADJUST">Điều chỉnh kiểm kê</option>
+            <option value="ORDER_OUT">Xuất đơn bán sỉ đại lý</option>
+            <option value="RMA_IN">Nhập hàng đại lý trả lại (+)</option>
           </select>
         </div>
         <div className="f-item" style={{ maxWidth: 160 }}>
@@ -586,7 +671,7 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
           <input value={whFilter} onChange={(e) => setWhFilter(e.target.value)} placeholder="KHO-PT01" />
         </div>
         <button type="button" className="btn sm" onClick={load}>
-          Lọc Thẻ kho
+          Lọc thẻ kho
         </button>
       </div>
 
@@ -596,9 +681,9 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
             <thead>
               <tr>
                 <th>Thời gian</th>
-                <th>SKU</th>
+                <th>Mã phụ tùng</th>
                 <th>Tên phụ tùng</th>
-                <th>Loại GD</th>
+                <th>Loại giao dịch</th>
                 <th className="right">Số lượng</th>
                 <th className="right">Tồn sau</th>
                 <th>Chứng từ</th>
@@ -615,7 +700,7 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
                   </td>
                   <td>{m.partName}</td>
                   <td>
-                    <StatusBadge status={m.movementType} />
+                    <ViStatusBadge status={m.movementType} />
                   </td>
                   <td className="right tnum">
                     <b>{m.qty > 0 ? `+${m.qty}` : m.qty}</b>
