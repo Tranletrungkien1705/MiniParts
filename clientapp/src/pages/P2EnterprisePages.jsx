@@ -170,7 +170,7 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
   async function advanceShipment(item, nextStatus) {
     setBusy(true);
     try {
-      const key = item.shipmentNo || item.id;
+      const key = item.shipment?.id ?? item.id ?? item.shipment?.shipmentCode ?? item.shipmentNo;
       await api.post(`/api/p2/import-shipments/${encodeURIComponent(key)}/status`, { status: nextStatus });
       flash?.(true, `Đã cập nhật lô ${key} sang trạng thái: ${viStatus(nextStatus)}.`);
       await load();
@@ -204,7 +204,7 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
   async function receiveAsn(item) {
     setBusy(true);
     try {
-      const key = item.asnNo || item.id;
+      const key = item.shipment?.id ?? item.id ?? item.shipment?.shipmentCode ?? item.asnNo;
       await api.post(`/api/p2/asns/${encodeURIComponent(key)}/receive`, {});
       flash?.(true, `Đã xác nhận nhận hàng theo thông báo ${key}.`);
       await load();
@@ -238,7 +238,7 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
   async function allocateLandedCost(item) {
     setBusy(true);
     try {
-      const key = item.allocationNo || item.id;
+      const key = item.shipment?.id ?? item.id ?? item.shipment?.shipmentCode ?? item.allocationNo;
       await api.post(`/api/p2/landed-costs/${encodeURIComponent(key)}/allocate`, {});
       flash?.(true, 'Đã phân bổ chi phí nhập khẩu vào giá vốn bình quân.');
       await load();
@@ -448,10 +448,11 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
     setBusy(true);
     try {
       await api.post('/api/p2/putaway-suggestions/confirm', {
-        id: item.id,
-        partSku: item.partSku,
+        binId: item.binId,
+        partSku: item.partSku || item.sku || item.partCode || 'PT-OIL-5W30',
         suggestedBinCode: item.suggestedBinCode || item.binCode,
-        qty: item.qty,
+        warehouseCode: item.warehouseCode || waveForm.warehouseCode,
+        qty: Number(item.qty ?? 10),
       });
       flash?.(true, `Đã xác nhận cất hàng ${item.partSku} lên kệ ${item.suggestedBinCode || item.binCode}.`);
       await load();
@@ -483,7 +484,7 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
   async function scanWave(w) {
     setBusy(true);
     try {
-      const key = w.waveNo || w.id;
+      const key = w.batch?.id ?? w.id ?? w.batch?.waveCode ?? w.waveNo;
       await api.post(`/api/p2/wave-picks/${encodeURIComponent(key)}/scan`, {
         barcode: scanInput.trim() || 'PT-OIL-5W30',
         qty: 1,
@@ -501,7 +502,7 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
   async function confirmWavePod(w) {
     setBusy(true);
     try {
-      const key = w.waveNo || w.id;
+      const key = w.batch?.id ?? w.id ?? w.batch?.waveCode ?? w.waveNo;
       await api.post(`/api/p2/wave-picks/${encodeURIComponent(key)}/pod`, { signedBy: 'Đại diện nhận hàng' });
       flash?.(true, `Đã xác nhận đã giao hàng cho phiếu ${key}.`);
       await load();
@@ -533,8 +534,12 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
   async function runKitAction(kit, mode) {
     setBusy(true);
     try {
-      const key = kit.kitCode || kit.id;
-      await api.post(`/api/p2/kits/${encodeURIComponent(key)}/${mode}`, { qty: Number(kitActionQty || 1) });
+      const key = kit.kitPartCode || kit.kitCode || kit.kitPartId || kit.id;
+      await api.post(`/api/p2/kit-boms/${mode === 'assemble' ? 'bundle' : 'unbundle'}`, {
+        kitPartId: kit.kitPartId ?? kit.id,
+        warehouseCode: waveForm.warehouseCode,
+        qty: Number(kitActionQty || 1),
+      });
       flash?.(true, mode === 'assemble' ? `Đã đóng gói ${kitActionQty} bộ ${key}.` : `Đã tách ${kitActionQty} bộ ${key} về phụ tùng lẻ.`);
       await load();
     } catch (err) {

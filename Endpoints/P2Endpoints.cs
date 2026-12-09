@@ -1,10 +1,137 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using MiniParts.Data;
+using MiniParts.Models;
 using MiniParts.Services;
 
 namespace MiniParts.Endpoints;
 
 public static class P2Endpoints
 {
+    // ===== Tolerant JSON helpers: chấp nhận cả payload dạng mã (code/SKU) lẫn dạng ID số =====
+    private static string? S(JsonElement b, params string[] names)
+    {
+        if (b.ValueKind != JsonValueKind.Object) return null;
+        foreach (var p in b.EnumerateObject())
+            foreach (var n in names)
+                if (string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind != JsonValueKind.Null)
+                    return p.Value.ValueKind == JsonValueKind.String ? p.Value.GetString() : p.Value.ToString();
+        return null;
+    }
+
+    private static decimal Dec(JsonElement b, params string[] names) =>
+        decimal.TryParse(S(b, names), NumberStyles.Any, CultureInfo.InvariantCulture, out var v) ? v : 0m;
+
+    private static long? Lng(JsonElement b, params string[] names) =>
+        long.TryParse(S(b, names), NumberStyles.Any, CultureInfo.InvariantCulture, out var v) ? v : null;
+
+    private static List<JsonElement> Arr(JsonElement b, params string[] names)
+    {
+        var list = new List<JsonElement>();
+        if (b.ValueKind != JsonValueKind.Object) return list;
+        foreach (var p in b.EnumerateObject())
+            foreach (var n in names)
+                if (string.Equals(p.Name, n, StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Array)
+                    list.AddRange(p.Value.EnumerateArray());
+        return list;
+    }
+
+    private static async Task<long> ResolveWarehouseIdAsync(AppDbContext db, ITenantContext t, JsonElement b)
+    {
+        var id = Lng(b, "warehouseId");
+        if (id.HasValue) return id.Value;
+        var code = S(b, "warehouseCode")?.Trim();
+        var q = db.Warehouses.AsNoTracking().Where(w => w.OrgId == t.OrgId);
+        var wh = !string.IsNullOrWhiteSpace(code)
+            ? await q.FirstOrDefaultAsync(w => w.Code == code)
+            : await q.OrderByDescending(w => w.IsDefault).ThenBy(w => w.Id).FirstOrDefaultAsync();
+        return wh?.Id ?? throw new InvalidOperationException($"Không tìm thấy kho hàng '{code ?? "mặc định"}'.");
+    }
+
+    private static async Task<Part> ResolvePartAsync(AppDbContext db, ITenantContext t, string? skuOrId)
+    {
+        var key = skuOrId?.Trim();
+        if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Thiếu mã phụ tùng (SKU).");
+        var part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == t.OrgId && p.Sku == key);
+        if (part is null && long.TryParse(key, out var pid))
+            part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == t.OrgId && p.Id == pid);
+        return part ?? throw new InvalidOperationException($"Không tìm thấy phụ tùng '{key}'.");
+    }
+
+    private static async Task<long> ResolveShipmentIdAsync(AppDbContext db, ITenantContext t, string key)
+    {
+        if (long.TryParse(key, out var id)) return id;
+        var s = await db.ImportShipments.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == t.OrgId && x.ShipmentCode == key);
+        return s?.Id ?? throw new InvalidOperationException($"Không tìm thấy lô nhập khẩu '{key}'.");
+    }
+
+    private static async Task<long> ResolveWaveIdAsync(AppDbContext db, ITenantContext t, string key)
+    {
+        if (long.TryParse(key, out var id)) return id;
+        var w = await db.WavePickBatches.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == t.OrgId && x.WaveCode == key);
+        return w?.Id ?? throw new InvalidOperationException($"Không tìm thấy phiếu lấy hàng gộp '{key}'.");
+    }
+
+    /// <summary>Map payload (dạng ID hoặc dạng mã: supplierCode/poNo/partSku/sku/qty/customsDuty) sang CreateImportShipmentDto.</summary>
+    private static async Task<CreateImportShipmentDto> BuildShipmentDtoAsync(AppDbContext db, ITenantContext t, JsonElement b)
+    {
+        var poNo = S(b, "poNo")?.Trim();
+        var poId = Lng(b, "purchaseOrderId");
+        PurchaseOrder? po = null;
+        if (poId.HasValue)
+            po = await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == t.OrgId && p.Id == poId.Value);
+        else if (!string.IsNullOrWhiteSpace(poNo))
+            po = await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == t.OrgId && p.PoNo == poNo);
+        if (po is null && !poId.HasValue && !string.IsNullOrWhiteSpace(poNo))
+            throw new InvalidOperationException($"Không tìm thấy đơn mua hàng (PO) '{poNo}'.");
+
+        var supplierId = Lng(b, "supplierId");
+        if (!supplierId.HasValue)
+        {
+            var sCode = (S(b, "supplierCode") ?? po?.SupplierCode)?.Trim();
+            var sq = db.Suppliers.AsNoTracking().Where(s => s.OrgId == t.OrgId);
+            var sup = !string.IsNullOrWhiteSpace(sCode)
+                ? await sq.FirstOrDefaultAsync(s => s.Code == sCode)
+                : await sq.OrderBy(s => s.Id).FirstOrDefaultAsync();
+            supplierId = sup?.Id ?? throw new InvalidOperationException($"Không tìm thấy nhà cung cấp '{sCode ?? "mặc định"}'.");
+        }
+
+        var lines = new List<CreateImportShipmentLineDto>();
+        foreach (var l in Arr(b, "lines"))
+        {
+            var part = await ResolvePartAsync(db, t, S(l, "partId") ?? S(l, "partSku", "sku", "partCode"));
+            var qty = (int)Dec(l, "expectedQty", "qty", "quantity");
+            var fob = S(l, "unitFobPrice", "unitPrice") is null ? part.CostPrice : Dec(l, "unitFobPrice", "unitPrice");
+            lines.Add(new CreateImportShipmentLineDto(part.Id, qty, fob, S(l, "boxOrPalletNo")));
+        }
+        if (lines.Count == 0 && !string.IsNullOrWhiteSpace(S(b, "sku", "partSku")))
+        {
+            var part = await ResolvePartAsync(db, t, S(b, "sku", "partSku"));
+            lines.Add(new CreateImportShipmentLineDto(part.Id, (int)Dec(b, "qty", "expectedQty"), part.CostPrice));
+        }
+        if (lines.Count == 0 && po is not null)
+        {
+            var poLines = await db.PurchaseOrderLines.AsNoTracking()
+                .Where(l => l.OrgId == t.OrgId && l.PurchaseOrderId == po.Id).ToListAsync();
+            foreach (var pl in poLines)
+            {
+                var part = await ResolvePartAsync(db, t, pl.Sku);
+                lines.Add(new CreateImportShipmentLineDto(part.Id, pl.OrderedQty, pl.UnitCost));
+            }
+        }
+
+        DateTime? eta = DateTime.TryParse(S(b, "etaDate", "expectedDate"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : null;
+        var notes = S(b, "notes", "note") ?? string.Join(" | ", new[] { S(b, "shipmentNo"), S(b, "portOfLoading"), S(b, "portOfDischarge") }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+        return new CreateImportShipmentDto(
+            supplierId.Value, po?.Id ?? poId,
+            S(b, "containerNo") ?? "", S(b, "billOfLadingNo") ?? "", S(b, "vesselOrFlight", "portOfLoading") ?? "",
+            eta,
+            Dec(b, "freightCost"), Dec(b, "insuranceCost"), Dec(b, "importDutyCost", "customsDuty"), Dec(b, "portHandlingCost"),
+            S(b, "packingListJson"), string.IsNullOrWhiteSpace(notes) ? null : notes, lines);
+    }
+
     private static IResult HandleErr(Exception ex) => ex switch
     {
         UnauthorizedAccessException => Results.Json(new { error = ex.Message }, statusCode: 403),
@@ -26,12 +153,12 @@ public static class P2Endpoints
             return r is null ? Results.NotFound(new { error = $"Không tìm thấy lô nhập khẩu ID {id}." }) : Results.Ok(r);
         });
 
-        g.MapPost("/import-shipments", async (CreateImportShipmentDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/import-shipments", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Tạo lô nhập khẩu / ASN", "PurchasingManager", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.CreateImportShipmentAsync(dto));
+                return Results.Ok(await svc.CreateImportShipmentAsync(await BuildShipmentDtoAsync(db, tenant, body)));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
@@ -72,12 +199,34 @@ public static class P2Endpoints
             return r is null ? Results.NotFound(new { error = $"Không tìm thấy phiếu lấy hàng gộp ID {id}." }) : Results.Ok(r);
         });
 
-        g.MapPost("/wave-picks", async (CreateWavePickDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/wave-picks", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Tạo đợt lấy hàng gộp (Wave Pick)", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.CreateWavePickAsync(dto.WarehouseId, dto.AssignedPicker, dto.Lines));
+                var whId = await ResolveWarehouseIdAsync(db, tenant, body);
+                var picker = S(body, "assignedPicker", "pickerName") ?? "";
+                var lines = new List<CreateWavePickLineDto>();
+                foreach (var l in Arr(body, "lines"))
+                {
+                    var part = await ResolvePartAsync(db, tenant, S(l, "partId") ?? S(l, "partSku", "sku", "partCode"));
+                    lines.Add(new CreateWavePickLineDto(S(l, "sourceDocType") ?? "B2B", S(l, "sourceDocCode") ?? "", part.Id,
+                        (int)Dec(l, "requiredQty", "qty"), S(l, "preferredLotNumber")));
+                }
+                foreach (var o in Arr(body, "orderNos"))
+                {
+                    var orderNo = o.GetString()?.Trim();
+                    if (string.IsNullOrWhiteSpace(orderNo)) continue;
+                    var order = await db.Orders.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == tenant.OrgId && x.OrderNo == orderNo)
+                        ?? throw new InvalidOperationException($"Không tìm thấy đơn hàng '{orderNo}'.");
+                    var oLines = await db.OrderLines.AsNoTracking().Where(x => x.OrgId == tenant.OrgId && x.OrderId == order.Id).ToListAsync();
+                    foreach (var ol in oLines)
+                    {
+                        var part = await ResolvePartAsync(db, tenant, ol.Sku);
+                        lines.Add(new CreateWavePickLineDto("B2B", order.OrderNo, part.Id, ol.Qty));
+                    }
+                }
+                return Results.Ok(await svc.CreateWavePickAsync(whId, picker, lines));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
@@ -128,22 +277,24 @@ public static class P2Endpoints
             catch (Exception ex) { return HandleErr(ex); }
         });
 
-        g.MapPost("/kit-boms/bundle", async (KitBundleRequestDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/kit-boms/bundle", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Đóng gói bộ phụ tùng (Bundle Kit)", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.BundleKitAsync(dto.KitPartId, dto.WarehouseId, dto.Qty));
+                var kit = await ResolvePartAsync(db, tenant, S(body, "kitPartId") ?? S(body, "kitCode"));
+                return Results.Ok(await svc.BundleKitAsync(kit.Id, await ResolveWarehouseIdAsync(db, tenant, body), (int)Dec(body, "qty")));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
 
-        g.MapPost("/kit-boms/unbundle", async (KitBundleRequestDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/kit-boms/unbundle", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Tách bộ phụ tùng (Unbundle Kit)", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.UnbundleKitAsync(dto.KitPartId, dto.WarehouseId, dto.Qty));
+                var kit = await ResolvePartAsync(db, tenant, S(body, "kitPartId") ?? S(body, "kitCode"));
+                return Results.Ok(await svc.UnbundleKitAsync(kit.Id, await ResolveWarehouseIdAsync(db, tenant, body), (int)Dec(body, "qty")));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
@@ -266,12 +417,12 @@ public static class P2Endpoints
         });
 
         // ===== 7. FRONTEND COMPATIBILITY ALIASES (ZERO 404s FROM P2EnterprisePages.jsx) =====
-        g.MapPost("/import-shipments/{id:long}/status", async (long id, UpdateImportShipmentStatusDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/import-shipments/{key}/status", async (string key, UpdateImportShipmentStatusDto dto, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Cập nhật trạng thái lô nhập khẩu", "PurchasingManager", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.UpdateImportShipmentStatusAsync(id, dto));
+                return Results.Ok(await svc.UpdateImportShipmentStatusAsync(await ResolveShipmentIdAsync(db, tenant, key), dto));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
@@ -279,22 +430,22 @@ public static class P2Endpoints
         g.MapGet("/asns", async (IP2EnterpriseService svc, string? status) =>
             Results.Ok(await svc.ListImportShipmentsAsync(status)));
 
-        g.MapPost("/asns", async (CreateImportShipmentDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/asns", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Tạo thông báo giao hàng trước (ASN)", "PurchasingManager", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.CreateImportShipmentAsync(dto));
+                return Results.Ok(await svc.CreateImportShipmentAsync(await BuildShipmentDtoAsync(db, tenant, body)));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
 
-        g.MapPost("/asns/{id:long}/receive", async (long id, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/asns/{key}/receive", async (string key, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Xác nhận nhận hàng lô nhập khẩu", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.UpdateImportShipmentStatusAsync(id, new UpdateImportShipmentStatusDto("Received", DateTime.UtcNow, null)));
+                return Results.Ok(await svc.UpdateImportShipmentStatusAsync(await ResolveShipmentIdAsync(db, tenant, key), new UpdateImportShipmentStatusDto("Received", DateTime.UtcNow, null)));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
@@ -302,12 +453,75 @@ public static class P2Endpoints
         g.MapGet("/landed-costs", async (IP2EnterpriseService svc, string? status) =>
             Results.Ok(await svc.ListImportShipmentsAsync(status)));
 
-        g.MapPost("/landed-costs/{id:long}/allocate", async (long id, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/landed-costs/{key}/allocate", async (string key, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Phân bổ chi phí nhập khẩu vào giá vốn", "PurchasingManager", "ChiefAccountant", "WarehouseManager");
-                return Results.Ok(await svc.AllocateLandedCostAsync(id));
+                return Results.Ok(await svc.AllocateLandedCostAsync(await ResolveShipmentIdAsync(db, tenant, key)));
+            }
+            catch (Exception ex) { return HandleErr(ex); }
+        });
+
+        // Ghi nhận chi phí nhập khẩu vào lô (chờ phân bổ) — tránh 404/405 từ form "Chi phí nhập khẩu"
+        g.MapPost("/landed-costs", async (JsonElement body, AppDbContext db, ITenantContext tenant, IActorContext actor) =>
+        {
+            try
+            {
+                actor.EnsureRole("Ghi nhận chi phí nhập khẩu (Landed Cost)", "PurchasingManager", "ChiefAccountant", "WarehouseManager");
+                var key = S(body, "shipmentId", "shipmentNo", "shipmentCode")?.Trim();
+                if (string.IsNullOrWhiteSpace(key)) throw new InvalidOperationException("Vui lòng nhập mã lô nhập khẩu.");
+                var id = await ResolveShipmentIdAsync(db, tenant, key);
+                var s = await db.ImportShipments.FirstOrDefaultAsync(x => x.TenantId == tenant.OrgId && x.Id == id)
+                    ?? throw new InvalidOperationException($"Không tìm thấy lô nhập khẩu '{key}'.");
+                if (s.LandedCostAllocated)
+                    throw new InvalidOperationException($"Lô {s.ShipmentCode} đã phân bổ chi phí vào giá vốn, không thể ghi nhận thêm.");
+                var amount = Dec(body, "amount");
+                if (amount <= 0) throw new InvalidOperationException("Số tiền chi phí phải lớn hơn 0.");
+                var type = (S(body, "costType") ?? "").ToLowerInvariant();
+                if (type.Contains("bảo hiểm") || type.Contains("insurance")) s.InsuranceCost += amount;
+                else if (type.Contains("thuế") || type.Contains("hải quan") || type.Contains("duty")) s.ImportDutyCost += amount;
+                else if (type.Contains("cảng") || type.Contains("làm hàng") || type.Contains("port")) s.PortHandlingCost += amount;
+                else s.FreightCost += amount;
+                var note = S(body, "note", "notes");
+                if (!string.IsNullOrWhiteSpace(note)) s.Notes = string.IsNullOrWhiteSpace(s.Notes) ? note : $"{s.Notes} | {note}";
+                await db.SaveChangesAsync();
+                return Results.Ok(new { shipment = s, status = "PendingAllocation" });
+            }
+            catch (Exception ex) { return HandleErr(ex); }
+        });
+
+        // Xác nhận cất hàng lên kệ: chuyển tồn từ kệ hiện tại sang kệ đề xuất qua sổ chuyển kệ (Bin Transfer)
+        g.MapPost("/putaway-suggestions/confirm", async (JsonElement body, AppDbContext db, ITenantContext tenant, IActorContext actor, IWave2SupplyService w2) =>
+        {
+            try
+            {
+                actor.EnsureRole("Xác nhận cất hàng lên kệ (Putaway)", "WarehouseManager", "Staff");
+                var part = await ResolvePartAsync(db, tenant, S(body, "partId") ?? S(body, "partSku", "sku"));
+                var qty = (int)Dec(body, "qty");
+                if (qty <= 0) throw new InvalidOperationException("Số lượng cất hàng phải lớn hơn 0.");
+                WarehouseBin? bin = null;
+                var binCode = S(body, "suggestedBinCode", "binCode")?.Trim();
+                var binId = Lng(body, "binId");
+                if (binId.HasValue)
+                    bin = await db.WarehouseBins.AsNoTracking().FirstOrDefaultAsync(b => b.OrgId == tenant.OrgId && b.Id == binId.Value);
+                else if (!string.IsNullOrWhiteSpace(binCode))
+                {
+                    var wc = S(body, "warehouseCode")?.Trim();
+                    bin = await db.WarehouseBins.AsNoTracking().FirstOrDefaultAsync(b => b.OrgId == tenant.OrgId && b.BinCode == binCode && (wc == null || b.WarehouseCode == wc));
+                }
+                if (bin is null) throw new InvalidOperationException($"Không tìm thấy vị trí kệ '{binCode ?? binId?.ToString()}'.");
+                if (bin.IsLocked) throw new InvalidOperationException($"Kệ {bin.BinCode} đang bị khóa, không thể cất hàng.");
+
+                var src = await db.PartBinBalances.AsNoTracking()
+                    .Where(x => x.OrgId == tenant.OrgId && x.PartSku == part.Sku && x.WarehouseCode == bin.WarehouseCode
+                                && x.BinCode != bin.BinCode && x.StockCondition == "Good" && x.QtyOnHand - x.QtyReserved >= qty)
+                    .OrderByDescending(x => x.QtyOnHand).FirstOrDefaultAsync();
+                if (src is null)
+                    throw new InvalidOperationException($"Không có kệ nguồn nào đủ {qty} {part.Unit} {part.Sku} tại kho {bin.WarehouseCode} để cất lên kệ {bin.BinCode}.");
+
+                var result = await w2.ExecuteBinTransferAsync(new BinTransferDto(part.Sku, bin.WarehouseCode, src.BinCode, bin.BinCode, qty, src.LotNo, "Good", "Xác nhận cất hàng lên kệ (Putaway)", actor.ActorName));
+                return Results.Ok(result);
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
@@ -323,12 +537,38 @@ public static class P2Endpoints
             catch (Exception ex) { return HandleErr(ex); }
         });
 
-        g.MapPost("/wave-picks/{id:long}/pod", async (long id, ConfirmPodDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/wave-picks/{key}/pod", async (string key, ConfirmPodDto dto, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Xác nhận đã giao hàng (POD)", "WarehouseManager", "Staff");
-                return Results.Ok(await svc.ConfirmPodAsync(id, dto.SignedBy, dto.Notes));
+                return Results.Ok(await svc.ConfirmPodAsync(await ResolveWaveIdAsync(db, tenant, key), dto.SignedBy, dto.Notes));
+            }
+            catch (Exception ex) { return HandleErr(ex); }
+        });
+
+        // Quét mã vạch theo phiếu (waveId hoặc mã phiếu): tự chọn dòng chưa lấy khớp mã vạch (hoặc lineId nếu có)
+        g.MapPost("/wave-picks/{key}/scan", async (string key, JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
+        {
+            try
+            {
+                actor.EnsureRole("Quét mã vạch lấy hàng", "WarehouseManager", "Staff");
+                var barcode = S(body, "barcode")?.Trim() ?? "";
+                var qty = S(body, "qty") is null ? 1 : (int)Dec(body, "qty");
+                var lineId = Lng(body, "lineId");
+                if (!lineId.HasValue)
+                {
+                    var waveId = await ResolveWaveIdAsync(db, tenant, key);
+                    var open = await db.WavePickLines.AsNoTracking()
+                        .Where(l => l.TenantId == tenant.OrgId && l.WaveId == waveId && !l.IsPicked).OrderBy(l => l.Id).ToListAsync();
+                    if (open.Count == 0) throw new InvalidOperationException("Phiếu lấy hàng này đã quét đủ tất cả các dòng.");
+                    var scan = barcode.Split('|')[0];
+                    var match = open.FirstOrDefault(l => string.Equals(l.PartCode, scan, StringComparison.OrdinalIgnoreCase)
+                                                        || string.Equals(l.LotNumber, scan, StringComparison.OrdinalIgnoreCase))
+                                ?? open[0];
+                    lineId = match.Id;
+                }
+                return Results.Ok(await svc.ScanPickLineAsync(lineId.Value, barcode, qty));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
@@ -336,12 +576,46 @@ public static class P2Endpoints
         g.MapGet("/kits", async (IP2EnterpriseService svc, long? kitPartId) =>
             Results.Ok(await svc.ListPartKitBomsAsync(kitPartId)));
 
-        g.MapPost("/kits", async (CreatePartKitBomDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        // Chấp nhận cả dạng DTO (kitPartId/componentPartId/componentQty) lẫn dạng form (kitCode + components[{partSku, qtyPerKit}])
+        g.MapPost("/kits", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Cấu hình bộ phụ tùng định kỳ", "WarehouseManager", "PurchasingManager");
-                return Results.Ok(await svc.CreatePartKitBomAsync(dto));
+                var kit = await ResolvePartAsync(db, tenant, S(body, "kitPartId") ?? S(body, "kitCode"));
+                var comps = Arr(body, "components");
+                if (comps.Count == 0)
+                {
+                    var cp = await ResolvePartAsync(db, tenant, S(body, "componentPartId") ?? S(body, "componentSku"));
+                    return Results.Ok(await svc.CreatePartKitBomAsync(new CreatePartKitBomDto(kit.Id, cp.Id, Math.Max(1, (int)Dec(body, "componentQty")), S(body, "notes"))));
+                }
+                var created = new List<PartKitBom>();
+                foreach (var c in comps)
+                {
+                    var cp = await ResolvePartAsync(db, tenant, S(c, "componentPartId", "partId") ?? S(c, "partSku", "sku"));
+                    var q = S(c, "qtyPerKit", "componentQty", "qty") is null ? 1 : Math.Max(1, (int)Dec(c, "qtyPerKit", "componentQty", "qty"));
+                    created.Add(await svc.CreatePartKitBomAsync(new CreatePartKitBomDto(kit.Id, cp.Id, q, S(body, "kitName", "notes"))));
+                }
+                return Results.Ok(created);
+            }
+            catch (Exception ex) { return HandleErr(ex); }
+        });
+
+        // Alias đóng gói / tách bộ: /kits/{id|kitCode}/{assemble|disassemble|bundle|unbundle}
+        g.MapPost("/kits/{key}/{mode}", async (string key, string mode, JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
+        {
+            try
+            {
+                actor.EnsureRole("Đóng gói / tách bộ phụ tùng", "WarehouseManager", "Staff");
+                var kit = await ResolvePartAsync(db, tenant, key);
+                var whId = await ResolveWarehouseIdAsync(db, tenant, body);
+                var qty = (int)Dec(body, "qty");
+                return mode.ToLowerInvariant() switch
+                {
+                    "assemble" or "bundle" => Results.Ok(await svc.BundleKitAsync(kit.Id, whId, qty)),
+                    "disassemble" or "unbundle" => Results.Ok(await svc.UnbundleKitAsync(kit.Id, whId, qty)),
+                    _ => Results.BadRequest(new { error = $"Thao tác bộ phụ tùng '{mode}' không hợp lệ." })
+                };
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
