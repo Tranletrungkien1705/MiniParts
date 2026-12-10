@@ -39,6 +39,7 @@ builder.Services.AddScoped<IWave2SupplyService, Wave2SupplyService>();
 builder.Services.AddScoped<IPpptService, PpptService>();
 builder.Services.AddScoped<IP2EnterpriseService, P2EnterpriseService>();
 builder.Services.AddScoped<IExportService, ExportService>();
+builder.Services.AddHostedService<MediaGarbageCollectorService>();
 builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 
