@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { setUnauthorizedHandler } from './api';
+import { getSsoOrigin, setSsoOrigin, ssoUrl } from './vinacore-ui/config/ssoOrigin';
 import { Layout } from './components/Layout';
 import { PartDrawer } from './components/PartDrawer';
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
@@ -38,10 +39,10 @@ function AppInner() {
     email: null,
     tenant: null,
     roles: [],
-    ssoAuthority: 'https://minisso.onrender.com',
+    ssoAuthority: getSsoOrigin(),
     ssoLoginUrl: '/api/auth/sso/login',
-    ssoRegisterUrl: 'https://minisso.onrender.com/register',
-    ssoPortalUrl: 'https://minisso.onrender.com/portal',
+    ssoRegisterUrl: ssoUrl('/register'),
+    ssoPortalUrl: ssoUrl('/portal'),
   });
   const [flashMsg, setFlashMsg] = useState(null);
   const [subbarActions, setSubbarActions] = useState(null);
@@ -68,6 +69,7 @@ function AppInner() {
       const r = await fetch('/api/auth/session', { credentials: 'same-origin' });
       if (r.ok) {
         const data = await r.json();
+        if (data?.ssoAuthority) setSsoOrigin(data.ssoAuthority);
         setSession((prev) => ({ ...prev, ...data, checked: true }));
         return data;
       }
@@ -79,10 +81,10 @@ function AppInner() {
       email: null,
       tenant: null,
       roles: [],
-      ssoAuthority: 'https://minisso.onrender.com',
+      ssoAuthority: getSsoOrigin(),
       ssoLoginUrl: '/api/auth/sso/login',
-      ssoRegisterUrl: 'https://minisso.onrender.com/register',
-      ssoPortalUrl: 'https://minisso.onrender.com/portal',
+      ssoRegisterUrl: ssoUrl('/register'),
+      ssoPortalUrl: ssoUrl('/portal'),
     };
     setSession(fallback);
     return fallback;
@@ -217,7 +219,7 @@ function AppInner() {
             <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 210 }}>
               Đăng nhập tập trung qua MiniSSO
             </button>
-            <a href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'} className="btn ghost" style={{ textDecoration: 'none' }}>
+            <a href={session.ssoRegisterUrl || '#'} className="btn ghost" style={{ textDecoration: 'none' }}>
               Đăng ký tài khoản mới
             </a>
           </div>

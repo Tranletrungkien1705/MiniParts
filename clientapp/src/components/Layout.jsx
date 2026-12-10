@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Modal, RowDetailHost } from './UiComponents';
+import { VinaLanguageSwitcher } from '../vinacore-ui/index.js';
 
 export const NAV_GROUPS = [
   {
@@ -144,8 +145,8 @@ export function Layout({
     }
   }
 
-  const ssoPortalUrl = session?.ssoPortalUrl || 'https://minisso.onrender.com/portal';
-  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
+  const ssoPortalUrl = session?.ssoPortalUrl || '#';
+  const ssoAuthority = session?.ssoAuthority || '';
 
   return (
     <div className="vc-shell">
@@ -189,6 +190,7 @@ export function Layout({
         </div>
 
         <div className="vc-top-right">
+          <VinaLanguageSwitcher />
           <button
             type="button"
             className="vc-top-btn"
@@ -411,10 +413,12 @@ export function Layout({
           }
         >
           <div className="dl">
-            <div className="dl-item">
-              <span className="k">Tổ chức</span>
-              <span className="v"><b>{session?.tenant || 'VinaCore'}</b></span>
-            </div>
+            {session?.tenant && (
+              <div className="dl-item">
+                <span className="k">Đại lý / Đơn vị</span>
+                <span className="v"><b>{session.tenant}</b></span>
+              </div>
+            )}
             <div className="dl-item">
               <span className="k">Người dùng</span>
               <span className="v">{session?.name || '—'}</span>

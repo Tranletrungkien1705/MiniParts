@@ -1,5 +1,18 @@
 namespace MiniParts.Models;
 
+/// <summary>Địa chỉ dịch vụ hóa đơn điện tử lấy từ biến môi trường QINVOICE_URL (không fix cứng trong mã nguồn).</summary>
+public static class EInvoiceDefaults
+{
+    public static string ApiEndpoint
+    {
+        get
+        {
+            var baseUrl = Environment.GetEnvironmentVariable("QINVOICE_URL")?.Trim().TrimEnd('/');
+            return string.IsNullOrEmpty(baseUrl) ? "" : baseUrl + "/api/v1/tt78";
+        }
+    }
+}
+
 // =====================================================================
 // P0 & P1 PPPT DMS PARTS ENTITIES (20/20 CONTROLLERS + ACCOUNTING + BO)
 // =====================================================================
@@ -106,7 +119,7 @@ public sealed class EInvoiceSysConfig
     public string InvoiceFormNo { get; set; } = "1";
     public string InvoiceSerial { get; set; } = "C26TPT";
     public string ProviderName { get; set; } = "QInvoice / Hilo CQT";
-    public string ApiEndpoint { get; set; } = "https://qinvoicelite.onrender.com/api/v1/tt78";
+    public string ApiEndpoint { get; set; } = EInvoiceDefaults.ApiEndpoint;
     public bool AutoSignEnabled { get; set; } = true;
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
     public string? UpdatedBy { get; set; }

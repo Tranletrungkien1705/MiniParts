@@ -8,7 +8,7 @@ namespace MiniParts.Services;
 public record UpsertUserWarehouseScopeDto(string UserEmail, string FullName, string WarehouseCode, string Role = "Staff", bool CanView = true, bool CanCreate = true, bool CanApprove = false, decimal MaxOverrideAmount = 0m, bool IsActive = true);
 public record UpsertMasterCodeDto(string Code, string Name, string? Description = null, bool IsActive = true, int LevelOrder = 1, bool AllowOutboundSale = true, decimal DefaultDiscountPct = 0m, string? PriceListCode = null, string? DefaultDebitAccount = "632", bool RequiresApproval = true);
 public record UpsertOrgDigitalCertDto(string CertCode, string SerialNumber, string SubjectName, string TaxCode, string IssuerCa = "VNPT-CA", DateTime? ValidFrom = null, DateTime? ValidTo = null, bool IsDefault = false, string Status = "Active");
-public record UpsertEInvoiceConfigDto(string SellerTaxCode, string SellerName, string SellerAddress, string InvoiceFormNo = "1", string InvoiceSerial = "C26TPT", string ProviderName = "QInvoice / Hilo CQT", string ApiEndpoint = "https://qinvoicelite.onrender.com/api/v1/tt78", bool AutoSignEnabled = true);
+public record UpsertEInvoiceConfigDto(string SellerTaxCode, string SellerName, string SellerAddress, string InvoiceFormNo = "1", string InvoiceSerial = "C26TPT", string ProviderName = "QInvoice / Hilo CQT", string? ApiEndpoint = null, bool AutoSignEnabled = true);
 public record CreatePriceChangeReqDto(string PriceListCode, string ChannelCode, DateTime? EffectiveDate, string Reason, List<PriceChangeLineDto> Lines);
 public record PriceChangeLineDto(string PartSku, decimal NewPriceBeforeVat, int VatRate = 8);
 public record CreatePriceQuoteReqDto(string DealerCode, string ChannelCode, string Purpose, List<PriceQuoteLineDto> Lines);
@@ -277,7 +277,7 @@ public sealed class PpptService(
         cfg.InvoiceFormNo = dto.InvoiceFormNo.Trim();
         cfg.InvoiceSerial = dto.InvoiceSerial.Trim();
         cfg.ProviderName = dto.ProviderName.Trim();
-        cfg.ApiEndpoint = dto.ApiEndpoint.Trim();
+        cfg.ApiEndpoint = (dto.ApiEndpoint ?? EInvoiceDefaults.ApiEndpoint).Trim();
         cfg.AutoSignEnabled = dto.AutoSignEnabled;
         cfg.UpdatedAt = DateTime.Now;
         cfg.UpdatedBy = actor.ActorId;

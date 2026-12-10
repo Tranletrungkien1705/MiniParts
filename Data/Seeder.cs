@@ -939,7 +939,7 @@ public static class Seeder
             {
                 OrgId = org, SellerTaxCode = "0108123499", SellerName = "Công ty Phân phối Phụ tùng Chính hãng VinaCore",
                 SellerAddress = "KCN Bắc Thăng Long, Đông Anh, Hà Nội", InvoiceFormNo = "1", InvoiceSerial = "C26TPT",
-                ProviderName = "QInvoice / Hilo CQT", ApiEndpoint = "https://qinvoicelite.onrender.com/api/v1/tt78",
+                ProviderName = "QInvoice / Hilo CQT", ApiEndpoint = EInvoiceDefaults.ApiEndpoint,
                 AutoSignEnabled = true, UpdatedBy = "system"
             });
         }
