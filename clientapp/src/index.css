@@ -359,3 +359,24 @@ tbody tr.clickable:hover { background: #ecfdf5; }
     justify-content: flex-start;
   }
 }
+
+/* ── Topbar chuẩn SkyCS: nền trắng, chữ #0e223d, viền dưới #e2e8f0, nhấn #00703c ── */
+.vc-topbar { background: #ffffff; color: #0e223d; border-bottom: 1px solid #e2e8f0; box-shadow: none; }
+.vc-brand, .vc-brand-name { color: #0e223d; }
+.vc-brand-mark { background: #00703c; border-color: #00703c; color: #fff; }
+.vc-brand-sub { color: #64748b; }
+.vc-top-tab { color: #0e223d; }
+.vc-top-tab:hover, .vc-top-tab.active { color: #00703c; background: #f1f5f9; }
+.vc-top-tab.active::after { background: #00703c; }
+.vc-top-btn, .vc-hamburger-btn.mp-hamburger { background: #ffffff; color: #0e223d; border: 1px solid #e2e8f0; }
+.vc-top-btn:hover:not(:disabled), .vc-hamburger-btn.mp-hamburger:hover { background: #f1f5f9; color: #00703c; border-color: #00703c; }
+.vc-top-btn.export { background: #00703c; color: #fff; border-color: #00703c; }
+.vc-kbd { background: #f1f5f9; color: #0e223d; }
+.vc-top-context .vc-top-crumb-group, .vc-top-context span { color: #64748b !important; }
+.vc-top-context strong { color: #0e223d !important; }
+@media (max-width: 1024px) { .vc-top-tabs { border-top-color: #e2e8f0; } }
+
+/* Ô mật khẩu có nút con mắt */
+.pw-field { position: relative; display: block; }
+.pw-field input { padding-right: 40px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: none; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; }
