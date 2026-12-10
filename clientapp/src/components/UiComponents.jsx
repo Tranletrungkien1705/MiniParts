@@ -269,7 +269,103 @@ export function rd(row, fn) {
   };
 }
 
-const humanize = (k) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+const FIELD_LABELS_VI = {
+  id: 'Mã ID',
+  sku: 'Mã SKU',
+  partCode: 'Mã phụ tùng',
+  partName: 'Tên phụ tùng',
+  name: 'Tên gọi',
+  oemCode: 'Mã OEM',
+  category: 'Nhóm hàng',
+  categoryCode: 'Mã nhóm hàng',
+  categoryName: 'Tên nhóm hàng',
+  brand: 'Thương hiệu',
+  brandCode: 'Mã thương hiệu',
+  model: 'Dòng xe',
+  modelCode: 'Mã dòng xe',
+  vin: 'Số khung (VIN)',
+  frameNo: 'Số khung',
+  unit: 'Đơn vị tính',
+  uom: 'Đơn vị tính',
+  unitPrice: 'Đơn giá',
+  price: 'Đơn giá',
+  listPrice: 'Giá niêm yết',
+  salePrice: 'Giá bán',
+  costPrice: 'Giá vốn',
+  avgCost: 'Giá vốn bình quân',
+  stockQty: 'Tồn kho',
+  qtyOnHand: 'Tồn thực tế',
+  onHandQty: 'Tồn thực tế',
+  availableQty: 'Tồn khả dụng',
+  reservedQty: 'Đang giữ chỗ',
+  incomingQty: 'Đang về kho',
+  minStock: 'Tồn tối thiểu',
+  maxStock: 'Tồn tối đa',
+  reorderPoint: 'Điểm đặt hàng lại',
+  safetyStock: 'Tồn an toàn',
+  qty: 'Số lượng',
+  quantity: 'Số lượng',
+  leadTimeDays: 'Thời gian giao (ngày)',
+  supplierCode: 'Mã NCC',
+  supplierName: 'Tên NCC',
+  vendorCode: 'Mã NCC',
+  vendorName: 'Tên NCC',
+  dealerCode: 'Mã đại lý',
+  dealerName: 'Tên đại lý',
+  customerCode: 'Mã khách hàng',
+  customerName: 'Tên khách hàng',
+  warehouseCode: 'Mã kho',
+  warehouseName: 'Tên kho',
+  binCode: 'Mã vị trí kệ',
+  locationCode: 'Mã vị trí',
+  orderNo: 'Số đơn hàng',
+  poNo: 'Số đơn mua hàng',
+  soNo: 'Số đơn bán hàng',
+  rmaNo: 'Số phiếu trả hàng',
+  invoiceNo: 'Số hóa đơn',
+  voucherNo: 'Số chứng từ',
+  movementNo: 'Số phiếu kho',
+  movementType: 'Loại giao dịch kho',
+  refNo: 'Số tham chiếu',
+  status: 'Trạng thái',
+  total: 'Tổng tiền',
+  totalAmount: 'Tổng tiền',
+  subTotal: 'Tạm tính',
+  vatAmount: 'Tiền thuế GTGT',
+  vatRate: 'Thuế suất (%)',
+  discount: 'Chiết khấu',
+  totalRefund: 'Tổng hoàn tiền',
+  creditLimit: 'Hạn mức tín dụng',
+  usedCredit: 'Dư nợ đã dùng',
+  availableCredit: 'Hạn mức còn lại',
+  taxCode: 'Mã số thuế',
+  phone: 'Số điện thoại',
+  email: 'Email',
+  address: 'Địa chỉ',
+  contactName: 'Người liên hệ',
+  reason: 'Lý do',
+  note: 'Ghi chú',
+  notes: 'Ghi chú',
+  remark: 'Ghi chú',
+  description: 'Mô tả',
+  createdAt: 'Ngày tạo',
+  updatedAt: 'Ngày cập nhật',
+  confirmedAt: 'Ngày xác nhận',
+  shippedAt: 'Ngày xuất giao',
+  deliveredAt: 'Ngày nhận hàng',
+  expectedDate: 'Ngày dự kiến',
+  createdBy: 'Người tạo',
+  updatedBy: 'Người cập nhật',
+  isActive: 'Đang hoạt động',
+  flagActive: 'Đang hoạt động',
+};
+
+const humanize = (k) => {
+  if (FIELD_LABELS_VI[k]) return FIELD_LABELS_VI[k];
+  const lower = k.charAt(0).toLowerCase() + k.slice(1);
+  if (FIELD_LABELS_VI[lower]) return FIELD_LABELS_VI[lower];
+  return k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+};
 
 export function RowDetailHost() {
   const [row, setRow] = useState(null);
@@ -286,7 +382,9 @@ export function RowDetailHost() {
         {entries.map(([k, v]) => (
           <React.Fragment key={k}>
             <div className="muted">{humanize(k)}</div>
-            <div style={{ wordBreak: 'break-word' }}>{v === null || v === '' ? '—' : String(v)}</div>
+            <div style={{ wordBreak: 'break-word' }}>
+              {v === null || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'Có' : 'Không') : String(v)}
+            </div>
           </React.Fragment>
         ))}
       </div>
