@@ -47,6 +47,7 @@ function AppInner() {
   const [subbarActions, setSubbarActions] = useState(null);
   const [pageExport, setPageExport] = useState(null);
   const [drawerSku, setDrawerSku] = useState(null);
+  const [drawerHistory, setDrawerHistory] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const flash = useCallback((ok, text) => {
@@ -181,7 +182,10 @@ function AppInner() {
   const pageProps = {
     setSubbarActions: setSubbarActionsFromPage,
     setPageExport,
-    onOpenPart: (sku) => setDrawerSku(sku),
+    onOpenPart: (sku, opts) => {
+      setDrawerHistory(opts?.history !== false);
+      setDrawerSku(sku);
+    },
     flash,
   };
 
@@ -276,6 +280,7 @@ function AppInner() {
 
         <PartDrawer
           sku={drawerSku}
+          showHistory={drawerHistory}
           onClose={() => setDrawerSku(null)}
           onMutated={() => setRefreshTick((t) => t + 1)}
           flash={flash}

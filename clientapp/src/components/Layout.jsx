@@ -29,11 +29,11 @@ export const NAV_GROUPS = [
     key: 'tier3-finance',
     label: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán',
     items: [
-      { path: '/operations/b2b-orders', label: 'Đơn bán sỉ đại lý, Hóa đơn điện tử (TT78) & Phiếu trả hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/operations/b2b-orders', label: 'Đơn bán sỉ đại lý, Hóa đơn điện tử & Phiếu trả hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
       { path: '/operations/core-returns', label: 'Thu hồi xác phụ tùng cũ', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/nxt-tt200', label: 'Nhập-Xuất-Tồn tổng hợp (Sổ S10/S11)', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/nxt-tt200', label: 'Nhập-Xuất-Tồn tổng hợp', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
       { path: '/reports/valuation-abc', label: 'Định giá tồn kho & Phân loại nhóm hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/aging', label: 'Tuổi tồn kho & Hàng chậm luân chuyển (>90 ngày)', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/aging', label: 'Tuổi tồn kho & Hàng chậm luân chuyển (trên 90 ngày)', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
       { path: '/reports/stockout', label: 'Tỷ lệ đáp ứng, Vòng quay & Thiếu hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
       { path: '/reports/b2b-ar', label: 'Doanh thu & Công nợ phải thu đại lý', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
       { path: '/reports/vendor-workshop', label: 'Hiệu suất giao hàng nhà cung cấp & Hao hụt', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
@@ -45,7 +45,7 @@ export const NAV_GROUPS = [
     items: [
       { path: '/master/parts', label: 'Danh mục phụ tùng chính hãng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
       { path: '/master/warehouses', label: 'Kho hàng & Sơ đồ vị trí kệ', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
-      { path: '/master/bin-lots', label: 'Tồn kho theo kệ, lô & Pin lưu trữ', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/bin-lots', label: 'Tồn kho theo kệ & lô hàng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
       { path: '/master/dealers', label: 'Đại lý bán sỉ & Hạn mức tín dụng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
       { path: '/master/price-lists', label: 'Bảng giá & Chiết khấu bán sỉ đại lý', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
       { path: '/master/categories', label: 'Nhóm phụ tùng & Thuế giá trị gia tăng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
@@ -70,7 +70,7 @@ export const NAV_GROUPS = [
     items: [
       { path: '/p2/import-logistics', label: 'Lô nhập khẩu, Thông báo giao hàng trước & Phân bổ chi phí nhập khẩu', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
       { path: '/p2/warehouse-kits', label: 'Cất hàng lên kệ, Phiếu lấy hàng gộp, Bộ phụ tùng & Số khung xe', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
-      { path: '/p2/quality-recall', label: 'Khiếu nại chất lượng, Thu hồi phụ tùng lỗi & Hóa đơn điện tử (TT78)', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
+      { path: '/p2/quality-recall', label: 'Khiếu nại chất lượng, Thu hồi phụ tùng lỗi & Hóa đơn điện tử', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
     ],
   },
 ];
@@ -100,13 +100,11 @@ export function Layout({
   const [apiKeyInput, setApiKeyInput] = useState(localStorage.getItem('miniparts_apikey') || 'demo-parts');
 
   const currentItem = ALL_ITEMS.find((it) => it.path === location.pathname) || ALL_ITEMS[0];
-  const activeGroupKey = NAV_GROUPS.find((g) => g.items.some((it) => it.path === location.pathname))?.key || NAV_GROUPS[0].key;
-  const [openGroups, setOpenGroups] = useState(() => ({ [activeGroupKey]: true }));
+  const [openGroups, setOpenGroups] = useState({}); // mặc định đóng hết các nhóm
 
   useEffect(() => {
     setMobileNavOpen(false);
-    setOpenGroups((prev) => ({ ...prev, [activeGroupKey]: true }));
-  }, [location.pathname, activeGroupKey]);
+  }, [location.pathname]);
 
   const toggleGroup = (key) => {
     setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -282,10 +280,10 @@ export function Layout({
           </div>
           <div className="vc-sidebar-foot">
             <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              ← Cổng 39 App
+              ← Cổng ứng dụng
             </a>
             <a href="/swagger" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              Tài liệu API
+              Tài liệu kỹ thuật
             </a>
           </div>
         </aside>
@@ -429,7 +427,7 @@ export function Layout({
             </div>
           </div>
           <div>
-            <label>Khóa kết nối kho mặc định</label>
+            <label>Mã kết nối kho mặc định</label>
             <input value={apiKeyInput} onChange={(e) => setApiKeyInput(e.target.value)} />
           </div>
         </Modal>

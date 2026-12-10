@@ -514,7 +514,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
                 </thead>
                 <tbody>
                   {pag.paged.map((po) => (
-                    <tr key={po.id} className="clickable" onClick={() => openDetail(po.poNo)}>
+                    <tr key={po.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => openDetail(po.poNo)}>
                       <td className="mono">
                         <b>{po.poNo}</b>
                       </td>

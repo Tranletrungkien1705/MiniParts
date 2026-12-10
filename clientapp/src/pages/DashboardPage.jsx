@@ -244,7 +244,7 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
       <div className="card">
         <div className="card-header">
           <h3 className="card-title">Biến động thẻ kho gần nhất</h3>
-          <span className="muted">Bấm vào dòng để xem chi tiết mã phụ tùng &amp; nhập/xuất nhanh</span>
+          <span className="muted">Nhấp đúp vào dòng để xem chi tiết mã phụ tùng &amp; nhập/xuất nhanh</span>
         </div>
         <div className="table-wrap">
           <table>
@@ -262,7 +262,7 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {moves.map((m) => (
-                <tr key={m.id} className="clickable" onClick={() => onOpenPart(m.sku)}>
+                <tr key={m.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => onOpenPart(m.sku)}>
                   <td className="mono">{fmtDT(m.at)}</td>
                   <td className="mono">
                     <b>{m.sku}</b>

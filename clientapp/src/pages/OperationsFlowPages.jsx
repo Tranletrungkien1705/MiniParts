@@ -223,7 +223,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((w) => (
-                <tr key={w.id} className="clickable" onClick={() => openDetail(w.reqNo)}>
+                <tr key={w.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => openDetail(w.reqNo)}>
                   <td className="mono">
                     <b>{w.reqNo}</b>
                     <div className="muted">{w.roNo}</div>

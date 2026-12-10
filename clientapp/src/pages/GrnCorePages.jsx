@@ -215,7 +215,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((g) => (
-                <tr key={g.id} className="clickable" onClick={() => openDetail(g.grnNo)}>
+                <tr key={g.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => openDetail(g.grnNo)}>
                   <td className="mono"><b>{g.grnNo}</b></td>
                   <td>
                     <b className="mono">{g.poNo}</b>

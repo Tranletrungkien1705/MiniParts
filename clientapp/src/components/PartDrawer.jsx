@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, fmtDT, fmtMoney } from '../api';
 import { Drawer, StatusBadge } from './UiComponents';
 
-export function PartDrawer({ sku, onClose, onMutated, flash }) {
+export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash }) {
   const [detail, setDetail] = useState(null);
   const [loading, setLoading] = useState(false);
   const [qty, setQty] = useState(5);
@@ -122,6 +122,7 @@ export function PartDrawer({ sku, onClose, onMutated, flash }) {
             </button>
           </div>
 
+          {showHistory && (<>
           <div className="section-h">Thẻ kho gần nhất ({(detail.movements || []).length} giao dịch)</div>
           <div className="table-wrap">
             <table>
@@ -160,6 +161,7 @@ export function PartDrawer({ sku, onClose, onMutated, flash }) {
               </tbody>
             </table>
           </div>
+          </>)}
         </>
       ) : null}
     </Drawer>

@@ -263,7 +263,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {paged.map((p) => (
-                <tr key={p.sku} className="clickable" onClick={() => onOpenPart(p.sku)}>
+                <tr key={p.sku} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => onOpenPart(p.sku, { history: false })}>
                   <td>
                     <VinaAvatar src={p.imageUrl} name={p.name} shape="rounded" size={38} />
                   </td>

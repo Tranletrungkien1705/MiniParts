@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniParts.Data;
@@ -31,6 +31,24 @@ public interface IExportService
 public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExportService
 {
     private const string FontFamilyName = "MiniPartsSans";
+    private const int MaxPdfRows = 2000;
+
+    // Font/brush/pen dùng lại giữa các lần xuất PDF (tạo XFont mỗi lần rất tốn).
+    private static readonly Lazy<TableStyle> Style = new(() => new TableStyle(FontFamilyName));
+
+    private sealed class TableStyle(string family)
+    {
+        public readonly XFont Title = new(family, 13, XFontStyle.Bold);
+        public readonly XFont Sub = new(family, 8.5, XFontStyle.Regular);
+        public readonly XFont Head = new(family, 8, XFontStyle.Bold);
+        public readonly XFont Cell = new(family, 8, XFontStyle.Regular);
+        public readonly XSolidBrush Teal = new(XColor.FromArgb(15, 118, 110));
+        public readonly XSolidBrush Dark = new(XColor.FromArgb(15, 23, 42));
+        public readonly XSolidBrush Muted = new(XColor.FromArgb(100, 116, 139));
+        public readonly XSolidBrush Alt = new(XColor.FromArgb(248, 250, 252));
+        public readonly XPen Border = new(XColor.FromArgb(226, 232, 240), 0.5);
+        public readonly XPen Line = new(XColor.FromArgb(15, 118, 110), 1.5);
+    }
     private static readonly object FontLock = new();
     private static bool _fontInitialized;
 
@@ -140,15 +158,19 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         EnsureFontResolver();
         var orgId = tenant.OrgId;
         var orgName = await db.Orgs.AsNoTracking().Where(o => o.Id == orgId).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "Trung tâm Phụ tùng";
-        var parts = await QueryParts(orgId, q, category, lowStockOnly).ToListAsync(ct);
+        // Chỉ lấy cột cần in (không nạp cả entity) để tạo PDF nhanh.
+        var parts = await QueryParts(orgId, q, category, lowStockOnly)
+            .Select(p => new { p.Sku, p.OemCode, p.Name, p.Category, p.WarehouseCode, p.LocationBin, p.CostPrice, p.Price, p.StockQty, p.MinStock, p.Unit })
+            .ToListAsync(ct);
         var totalCost = parts.Sum(p => p.CostPrice * p.StockQty);
         var totalSell = parts.Sum(p => p.Price * p.StockQty);
+        var truncated = parts.Count > MaxPdfRows;
 
         var headers = new[] { "STT", "SKU / OEM", "Tên phụ tùng", "Nhóm hàng", "Kho / Kệ", "Giá vốn", "Giá bán", "Tồn", "Min", "Tình trạng" };
         var colWidths = new[] { 28.0, 92.0, 178.0, 96.0, 82.0, 68.0, 68.0, 44.0, 40.0, 74.0 };
         var rightAlign = new[] { false, false, false, false, false, true, true, true, true, false };
 
-        var rows = parts.Select((p, i) => new[]
+        var rows = parts.Take(MaxPdfRows).Select((p, i) => new[]
         {
             (i + 1).ToString(),
             string.IsNullOrWhiteSpace(p.OemCode) ? p.Sku : $"{p.Sku} ({p.OemCode})",
@@ -164,7 +186,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
         return RenderTablePdf(
             "BẢNG GIÁ & TỒN KHO PHỤ TÙNG TỔNG HỢP",
-            $"{orgName} · {parts.Count} mã SKU · Giá trị vốn: {totalCost:N0} VNĐ · Giá trị bán: {totalSell:N0} VNĐ",
+            $"{orgName} · {parts.Count} mã SKU{(truncated ? $" (in {MaxPdfRows} dòng đầu, xuất Excel để lấy đủ)" : "")} · Giá trị vốn: {totalCost:N0} VNĐ · Giá trị bán: {totalSell:N0} VNĐ",
             headers,
             colWidths,
             rightAlign,
@@ -501,7 +523,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
         EnsureFontResolver();
         var title = string.IsNullOrWhiteSpace(req.Title) ? "BÁO CÁO PHỤ TÙNG" : req.Title.Trim();
         var cols = req.Columns is { Count: > 0 } ? req.Columns.ToArray() : ["Nội dung"];
-        var rows = (req.Rows ?? []).Select(r => Enumerable.Range(0, cols.Length).Select(i => i < r.Count ? JsonCellToString(r[i]).Replace(" đ", " VNĐ") : "").ToArray()).ToList();
+        var rows = (req.Rows ?? []).Take(MaxPdfRows).Select(r => Enumerable.Range(0, cols.Length).Select(i => i < r.Count ? JsonCellToString(r[i]).Replace(" đ", " VNĐ") : "").ToArray()).ToList();
         var landscape = cols.Length > 5;
         double usableW = (landscape ? 842.0 : 595.0) - 68.0;
         var w = usableW / cols.Length;
@@ -520,19 +542,12 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
 
     private static byte[] RenderTablePdf(string title, string subtitle, string[] headers, double[] colWidths, bool[] rightAlign, List<string[]> rows, bool landscape)
     {
+        EnsureFontResolver();
         using var doc = new PdfDocument();
-        var fTitle = new XFont(FontFamilyName, 13, XFontStyle.Bold);
-        var fSub = new XFont(FontFamilyName, 8.5, XFontStyle.Regular);
-        var fHead = new XFont(FontFamilyName, 8, XFontStyle.Bold);
-        var fCell = new XFont(FontFamilyName, 8, XFontStyle.Regular);
-        var fFoot = new XFont(FontFamilyName, 8, XFontStyle.Regular);
-
-        var tealBrush = new XSolidBrush(XColor.FromArgb(15, 118, 110));
-        var darkBrush = new XSolidBrush(XColor.FromArgb(15, 23, 42));
-        var mutedBrush = new XSolidBrush(XColor.FromArgb(100, 116, 139));
-        var altBrush = new XSolidBrush(XColor.FromArgb(248, 250, 252));
-        var borderPen = new XPen(XColor.FromArgb(226, 232, 240), 0.5);
-        var linePen = new XPen(XColor.FromArgb(15, 118, 110), 1.5);
+        var st = Style.Value;
+        var fTitle = st.Title; var fSub = st.Sub; var fHead = st.Head; var fCell = st.Cell; var fFoot = st.Cell;
+        var tealBrush = st.Teal; var darkBrush = st.Dark; var mutedBrush = st.Muted; var altBrush = st.Alt;
+        var borderPen = st.Border; var linePen = st.Line;
 
         const double margin = 34;
         const double rowH = 19;
@@ -600,11 +615,16 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
     {
         if (string.IsNullOrEmpty(text) || maxWidth <= 8) return "";
         text = text.Replace("\r", " ").Replace("\n", " ");
+        // Chuỗi rất ngắn so với bề rộng ô thì khỏi đo (đo chữ là phần chậm nhất).
+        if (text.Length * font.Size * 0.5 <= maxWidth) return text;
         if (g.MeasureString(text, font).Width <= maxWidth) return text;
-        var len = text.Length;
-        while (len > 1 && g.MeasureString(text[..len] + "…", font).Width > maxWidth)
-            len--;
-        return len <= 1 ? text[..1] : text[..len] + "…";
+        int lo = 1, hi = text.Length - 1; // tìm độ dài lớn nhất còn vừa ô
+        while (lo < hi)
+        {
+            var mid = (lo + hi + 1) / 2;
+            if (g.MeasureString(text[..mid] + "…", font).Width <= maxWidth) lo = mid; else hi = mid - 1;
+        }
+        return lo <= 1 ? text[..1] : text[..lo] + "…";
     }
 
     private IQueryable<Part> QueryParts(Guid orgId, string? q, string? category, bool? lowStockOnly)

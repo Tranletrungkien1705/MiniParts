@@ -79,9 +79,9 @@ body {
 .vc-sidebar-search { padding: 9px 12px 4px; }
 .vc-sidebar-search input { width: 100%; padding: 6.5px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; background: var(--surface-subtle); }
 .vc-subnav { flex: 1; overflow-y: auto; padding: 6px 10px 16px; }
-.vc-nav-group { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; border: none; background: transparent; cursor: pointer; text-align: left; font-family: inherit; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 8px 10px 6px; margin-top: 4px; border-radius: 7px; }
+.vc-nav-group { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; border: none; background: transparent; cursor: pointer; text-align: left; font-family: inherit; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); padding: 4px 4px 4px 10px; min-height: 38px; margin-top: 4px; border-radius: 7px; }
 .vc-nav-group:hover { background: #f1f5f9; color: var(--brand); }
-.vc-nav-chev { font-size: 11px; opacity: 0.75; flex-shrink: 0; }
+.vc-nav-chev { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; font-size: 16px; opacity: 0.85; flex-shrink: 0; }
 .vc-sublink { display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin: 2px 0; border-radius: 8px; color: #334155; font-size: 12.8px; font-weight: 500; cursor: pointer; border: none; background: transparent; width: 100%; text-align: left; font-family: inherit; text-decoration: none; }
 .vc-sublink:hover { background: #f1f5f9; color: var(--brand); }
 .vc-sublink.active { background: var(--brand-soft); color: var(--brand); font-weight: 700; box-shadow: inset 3px 0 0 var(--brand); }
