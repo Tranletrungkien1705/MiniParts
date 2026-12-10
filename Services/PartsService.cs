@@ -25,7 +25,8 @@ public record AddPartDto(
     bool? RequiresCoreReturn = null,
     bool? IsHazmat = null,
     string? PreferredSupplierCode = null,
-    string? SupersededBySku = null);
+    string? SupersededBySku = null,
+    string? ImageUrl = null);
 
 public record AdjustStockDto(int Delta, string? RefNo = null, string? Note = null);
 public record StockTxDto(int Qty, string? RefNo = null, string? Note = null, string? CreatedBy = null, string? WarehouseCode = null);
@@ -82,13 +83,23 @@ public sealed class PartsService(
         p.CostPrice, p.Price, p.VatRate, p.StockQty, p.ReservedQty,
         availableQty = Math.Max(0, p.StockQty - p.ReservedQty),
         p.MinStock, p.MaxStock, p.ReorderPoint, p.LeadTimeDays, p.AbcClass, p.XyzClass, p.AduQty, p.SafetyStock,
-        p.RequiresCoreReturn, p.IsHazmat,
+        p.RequiresCoreReturn, p.IsHazmat, p.ImageUrl,
         lowStock = p.StockQty <= p.MinStock,
         reorderTriggered = (p.StockQty - p.ReservedQty) <= p.ReorderPoint,
         costValue = p.CostPrice * p.StockQty,
         stockValue = p.Price * p.StockQty,
         p.LastMovedAt, p.UpdatedAt
     };
+
+    // Chỉ nhận URL nội bộ hoặc https, tối đa 500 ký tự; rỗng = gỡ ảnh.
+    private static string? CleanImageUrl(string? u)
+    {
+        u = u?.Trim();
+        if (string.IsNullOrEmpty(u)) return null;
+        if (u.Length > 500 || !(u.StartsWith("/api/v1/media/") || u.StartsWith("https://")))
+            throw new InvalidOperationException("ImageUrl không hợp lệ.");
+        return u;
+    }
 
     public async Task<object> AddPartAsync(AddPartDto dto)
     {
@@ -121,6 +132,7 @@ public sealed class PartsService(
                 AbcClass = dto.AbcClass is "A" or "B" or "C" ? dto.AbcClass : "B",
                 RequiresCoreReturn = dto.RequiresCoreReturn ?? false,
                 IsHazmat = dto.IsHazmat ?? false,
+                ImageUrl = CleanImageUrl(dto.ImageUrl),
                 LastMovedAt = dto.StockQty > 0 ? DateTime.Now : null,
                 UpdatedAt = DateTime.Now
             };
@@ -148,6 +160,7 @@ public sealed class PartsService(
             if (dto.AbcClass is "A" or "B" or "C") p.AbcClass = dto.AbcClass;
             if (dto.RequiresCoreReturn.HasValue) p.RequiresCoreReturn = dto.RequiresCoreReturn.Value;
             if (dto.IsHazmat.HasValue) p.IsHazmat = dto.IsHazmat.Value;
+            if (dto.ImageUrl != null) p.ImageUrl = CleanImageUrl(dto.ImageUrl);
             p.Price = dto.Price;
             // P0.7: Khóa sửa trực tiếp StockQty & CostPrice từ form danh mục Master (phải đi qua phiếu Nhập/Điều chỉnh/Kiểm kê)
             if (!_actor.IsHttpRequest)
@@ -210,7 +223,7 @@ public sealed class PartsService(
             p.CostPrice, p.Price, p.VatRate, p.StockQty, p.ReservedQty,
             availableQty = Math.Max(0, p.StockQty - p.ReservedQty),
             p.MinStock, p.MaxStock, p.ReorderPoint, p.LeadTimeDays, p.AbcClass,
-            p.RequiresCoreReturn, p.IsHazmat,
+            p.RequiresCoreReturn, p.IsHazmat, p.ImageUrl,
             lowStock = p.StockQty <= p.MinStock,
             costValue = p.CostPrice * p.StockQty,
             stockValue = p.Price * p.StockQty,

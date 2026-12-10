@@ -12,6 +12,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<Dealer> Dealers => Set<Dealer>();
     public DbSet<Part> Parts => Set<Part>();
+    public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<PartsOrder> Orders => Set<PartsOrder>();
     public DbSet<PartsOrderLine> OrderLines => Set<PartsOrderLine>();
@@ -94,6 +95,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<Supplier>().HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
         b.Entity<Dealer>().HasIndex(x => new { x.OrgId, x.DealerCode }).IsUnique();
         b.Entity<Part>().HasIndex(x => new { x.OrgId, x.Sku }).IsUnique();
+        b.Entity<MediaAsset>().HasIndex(x => new { x.OwnerType, x.OwnerId });
         b.Entity<StockMovement>().HasIndex(x => new { x.OrgId, x.Sku });
         b.Entity<PartsOrder>().HasIndex(x => new { x.OrgId, x.OrderNo }).IsUnique();
         b.Entity<PartsOrder>().Property(x => x.Status).HasConversion<int>();

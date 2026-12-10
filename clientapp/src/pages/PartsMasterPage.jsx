@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, downloadExport, exportCurrentTable, fmtMoney } from '../api';
 import { Modal, PaginationBar, usePagination } from '../components/UiComponents';
+import { VinaAvatar, VinaImageUploader } from '../vinacore-ui';
 
 const EMPTY_PART = {
   sku: '',
@@ -24,6 +25,7 @@ const EMPTY_PART = {
   abcClass: 'B',
   requiresCoreReturn: false,
   isHazmat: false,
+  imageUrl: '',
 };
 
 export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
@@ -121,6 +123,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
       abcClass: p.abcClass || 'B',
       requiresCoreReturn: !!p.requiresCoreReturn,
       isHazmat: !!p.isHazmat,
+      imageUrl: p.imageUrl || '',
     });
     setModalOpen(true);
   }
@@ -138,6 +141,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           compatibleModels: form.compatibleModels || null,
           preferredSupplierCode: form.preferredSupplierCode || null,
           supersededBySku: form.supersededBySku || null,
+          imageUrl: form.imageUrl || '',
           costPrice: Number(form.costPrice || 0),
           price: Number(form.price || 0),
           vatRate: Number(form.vatRate || 8),
@@ -245,6 +249,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           <table>
             <thead>
               <tr>
+                <th>Ảnh</th>
                 <th>SKU / OEM</th>
                 <th>Tên phụ tùng &amp; Dòng xe</th>
                 <th>Nhóm / Kho-Kệ</th>
@@ -259,6 +264,9 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
             <tbody>
               {paged.map((p) => (
                 <tr key={p.sku} className="clickable" onClick={() => onOpenPart(p.sku)}>
+                  <td>
+                    <VinaAvatar src={p.imageUrl} name={p.name} shape="rounded" size={38} />
+                  </td>
                   <td className="mono">
                     <b>{p.sku}</b>
                     <div className="muted">{p.oemCode || '—'}</div>
@@ -307,7 +315,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
               ))}
               {paged.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="muted">
+                  <td colSpan={10} className="muted">
                     Không tìm thấy phụ tùng phù hợp.
                   </td>
                 </tr>
@@ -342,6 +350,16 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
         >
           <form id="partForm" onSubmit={savePart}>
             <div className="form-grid">
+              <div style={{ gridColumn: '1 / -1' }}>
+                <VinaImageUploader
+                  label="Ảnh phụ tùng"
+                  value={form.imageUrl}
+                  onChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
+                  uploadEndpoint="/api/v1/media/upload"
+                  ownerType="part"
+                  ownerId={form.sku}
+                />
+              </div>
               <div>
                 <label>Mã SKU *</label>
                 <input

@@ -129,8 +129,20 @@ public sealed class Part
     public bool RequiresCoreReturn { get; set; }
     public bool IsHazmat { get; set; }
     public DateTime? LastMovedAt { get; set; }
+    public string? ImageUrl { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.Now;
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
+}
+
+/// <summary>Ảnh lưu bền vững trong DB (base64) — phục vụ qua GET /api/v1/media/{id}.</summary>
+public sealed class MediaAsset
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string OwnerType { get; set; } = "";
+    public string OwnerId { get; set; } = "";
+    public string ContentType { get; set; } = "image/png";
+    public string Base64Data { get; set; } = "";
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 /// <summary>Thẻ kho phụ tùng (Stock Card): ghi nhận mọi biến động Nhập/Xuất/Điều chỉnh tồn.</summary>

@@ -21,6 +21,7 @@ public static class Seeder
 
         await SeedRichEnterpriseDataAsync(db);
         await SeedPpptEnterpriseDataAsync(db);
+        await PartImageSeeder.SeedAsync(db);
     }
 
     public static async Task SeedRichEnterpriseDataAsync(AppDbContext db)
@@ -631,6 +632,9 @@ public static class Seeder
             "ALTER TABLE Parts ADD COLUMN RequiresCoreReturn INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE Parts ADD COLUMN IsHazmat INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE Parts ADD COLUMN LastMovedAt TEXT NULL",
+            "ALTER TABLE Parts ADD COLUMN ImageUrl TEXT NULL",
+            "CREATE TABLE IF NOT EXISTS MediaAssets (Id TEXT NOT NULL PRIMARY KEY, OwnerType TEXT NOT NULL, OwnerId TEXT NOT NULL, ContentType TEXT NOT NULL, Base64Data TEXT NOT NULL, UpdatedAtUtc TEXT NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS IX_MediaAssets_OwnerType_OwnerId ON MediaAssets(OwnerType, OwnerId)",
             "ALTER TABLE Parts ADD COLUMN UpdatedAt TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE StockMovements ADD COLUMN UnitCost REAL NOT NULL DEFAULT 0",
             "ALTER TABLE StockMovements ADD COLUMN BinCode TEXT NULL",
@@ -733,6 +737,9 @@ public static class Seeder
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"RequiresCoreReturn\" boolean NOT NULL DEFAULT false",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"IsHazmat\" boolean NOT NULL DEFAULT false",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"LastMovedAt\" timestamp NULL",
+            "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"ImageUrl\" text NULL",
+            "CREATE TABLE IF NOT EXISTS public.\"MediaAssets\" (\"Id\" uuid PRIMARY KEY, \"OwnerType\" text NOT NULL, \"OwnerId\" text NOT NULL, \"ContentType\" text NOT NULL, \"Base64Data\" text NOT NULL, \"UpdatedAtUtc\" timestamp NOT NULL DEFAULT now())",
+            "CREATE INDEX IF NOT EXISTS \"IX_MediaAssets_OwnerType_OwnerId\" ON public.\"MediaAssets\"(\"OwnerType\", \"OwnerId\")",
             "ALTER TABLE public.\"Parts\" ADD COLUMN IF NOT EXISTS \"UpdatedAt\" timestamp NOT NULL DEFAULT now()",
             "ALTER TABLE public.\"StockMovements\" ADD COLUMN IF NOT EXISTS \"UnitCost\" numeric NOT NULL DEFAULT 0",
             "ALTER TABLE public.\"StockMovements\" ADD COLUMN IF NOT EXISTS \"BinCode\" text NULL",

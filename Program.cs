@@ -40,6 +40,7 @@ builder.Services.AddScoped<IPpptService, PpptService>();
 builder.Services.AddScoped<IP2EnterpriseService, P2EnterpriseService>();
 builder.Services.AddScoped<IExportService, ExportService>();
 builder.Services.AddHttpClient();
+builder.Services.AddControllers();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
@@ -594,6 +595,7 @@ app.MapPost("/api/v1/export/table.pdf", (ExportTableRequest req, IExportService 
     return Results.File(exp.ExportTablePdf(req), "application/pdf", "du-lieu-phu-tung.pdf");
 }).RequireAuthorization();
 
+app.MapControllers();
 app.MapWave2Endpoints();
 app.MapPpptEndpoints();
 app.MapP2Endpoints();
