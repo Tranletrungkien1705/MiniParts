@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, downloadExport, fmtDT, fmtMoney, fmtNum } from '../api';
-import { SvgBarChart, SvgDonutChart } from '../components/UiComponents';
+import { SvgBarChart, SvgDonutChart, rd } from '../components/UiComponents';
 import { VinaWorkflowMap } from '../vinacore-ui/index.js';
 
 const VI_MOVEMENT = {
@@ -262,7 +262,7 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {moves.map((m) => (
-                <tr key={m.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => onOpenPart(m.sku)}>
+                <tr key={m.id} {...rd(m, () => onOpenPart(m.sku))}>
                   <td className="mono">{fmtDT(m.at)}</td>
                   <td className="mono">
                     <b>{m.sku}</b>

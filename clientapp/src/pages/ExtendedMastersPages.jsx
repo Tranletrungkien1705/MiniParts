@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtDate, fmtDT, fmtMoney } from '../api';
-import { Modal, PaginationBar, usePagination } from '../components/UiComponents';
+import { Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 
 const VI_STATUS = {
   Good: ['Hàng đạt chuẩn', 'success'],
@@ -285,7 +285,7 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
                 </thead>
                 <tbody>
                   {balPag.paged.map((b) => (
-                    <tr key={b.id}>
+                    <tr key={b.id} {...rd(b)}>
                       <td><b className="mono">{b.partSku}</b><div className="muted">{b.partName}</div></td>
                       <td className="mono">{b.warehouseCode}</td>
                       <td className="mono"><b>{b.binCode}</b></td>
@@ -328,7 +328,7 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {lotPag.paged.map((l) => (
-                  <tr key={l.id}>
+                  <tr key={l.id} {...rd(l)}>
                     <td className="mono"><b>{l.lotNo}</b><div className="muted">{l.grnNo || '—'}</div></td>
                     <td><b className="mono">{l.partSku}</b><div className="muted">{l.partName}</div></td>
                     <td className="mono">{fmtDate(l.manufacturedDate)} → {l.expiryDate ? fmtDate(l.expiryDate) : 'Không hạn sử dụng'}</td>
@@ -365,7 +365,7 @@ export function BinLotInventoryPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {(data.recentBinTransfers || []).map((t) => (
-                  <tr key={t.id}>
+                  <tr key={t.id} {...rd(t)}>
                     <td className="mono"><b>{t.transferNo}</b></td>
                     <td className="mono">{fmtDT(t.executedAt)}</td>
                     <td className="mono">{t.partSku}</td>
@@ -524,7 +524,7 @@ export function PriceListsPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((i) => (
-                <tr key={i.id}>
+                <tr key={i.id} {...rd(i)}>
                   <td className="mono"><b>{i.priceListCode}</b></td>
                   <td><b className="mono">{i.partSku}</b><div className="muted">{i.partName}</div></td>
                   <td className="right tnum">≥ {i.minQty}</td>
@@ -696,7 +696,7 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {supPag.paged.map((s) => (
-                <tr key={s.id} className="clickable" onClick={() => { setTraceSku(s.oldSku); }}>
+                <tr key={s.id} {...rd(s, () => { setTraceSku(s.oldSku); })}>
                   <td className="mono"><b>{s.oldSku}</b></td>
                   <td className="mono" style={{ color: 'var(--brand)' }}><b>{s.newSku}</b></td>
                   <td><span className="badge info">{VI_DIRECTION[s.direction] || s.direction}</span></td>
@@ -723,7 +723,7 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {fitPag.paged.map((f) => (
-                <tr key={f.id}>
+                <tr key={f.id} {...rd(f)}>
                   <td className="mono"><b>{f.partSku}</b></td>
                   <td>{f.modelLabel}</td>
                   <td>{f.positionNote}</td>
@@ -903,7 +903,7 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {(data.units || []).map((u) => (
-                  <tr key={u.id}>
+                  <tr key={u.id} {...rd(u)}>
                     <td className="mono"><b>{u.code}</b></td>
                     <td>{u.name}</td>
                     <td className="mono">{u.baseUnitCode}</td>
@@ -932,7 +932,7 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {(data.reasons || []).map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} {...rd(r)}>
                     <td className="mono"><b>{r.code}</b></td>
                     <td>{r.name}</td>
                     <td className="mono"><b>TK {r.accountCode}</b></td>
@@ -961,7 +961,7 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {(data.carriers || []).map((c) => (
-                  <tr key={c.id}>
+                  <tr key={c.id} {...rd(c)}>
                     <td className="mono"><b>{c.code}</b></td>
                     <td>{c.name}</td>
                     <td className="mono">{c.contactPhone || '—'}</td>

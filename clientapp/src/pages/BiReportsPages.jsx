@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, exportCurrentTable, fmtDate, fmtMoney, fmtNum } from '../api';
-import { PaginationBar, SvgBarChart, SvgHorizontalBarChart, usePagination } from '../components/UiComponents';
+import { PaginationBar, SvgBarChart, SvgHorizontalBarChart, usePagination, rd } from '../components/UiComponents';
 
 const VI_SEVERITY = {
   Stockout: 'Hết hàng',
@@ -173,7 +173,7 @@ export function ReportValuationAbcPage({ setSubbarActions, onOpenPart, flash }) 
             </thead>
             <tbody>
               {pag.paged.map((x) => (
-                <tr key={x.sku} className="clickable" onClick={() => onOpenPart(x.sku)}>
+                <tr key={x.sku} {...rd(x, () => onOpenPart(x.sku))}>
                   <td className="mono">
                     <b>{x.sku}</b>
                   </td>
@@ -306,7 +306,7 @@ export function ReportAgingPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((x) => (
-                <tr key={x.sku} className="clickable" onClick={() => onOpenPart(x.sku)}>
+                <tr key={x.sku} {...rd(x, () => onOpenPart(x.sku))}>
                   <td className="mono">
                     <b>{x.sku}</b>
                   </td>
@@ -448,7 +448,7 @@ export function ReportStockoutPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((x) => (
-                <tr key={x.sku} className="clickable" onClick={() => onOpenPart(x.sku)}>
+                <tr key={x.sku} {...rd(x, () => onOpenPart(x.sku))}>
                   <td className="mono">
                     <b>{x.sku}</b>
                   </td>

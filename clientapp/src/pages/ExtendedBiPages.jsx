@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtMoney, fmtNum } from '../api';
-import { PaginationBar, SvgHorizontalBarChart, usePagination } from '../components/UiComponents';
+import { PaginationBar, SvgHorizontalBarChart, usePagination, rd } from '../components/UiComponents';
 
 const VI_STATUS = {
   Normal: ['Bình thường', 'success'],
@@ -131,7 +131,7 @@ export function ReportNxtTt200Page({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((r) => (
-                <tr key={r.sku} className="clickable" onClick={() => onOpenPart(r.sku)}>
+                <tr key={r.sku} {...rd(r, () => onOpenPart(r.sku))}>
                   <td className="mono"><b>{r.sku}</b></td>
                   <td>{r.name}</td>
                   <td className="mono">{r.warehouseCode}</td>
@@ -249,7 +249,7 @@ export function ReportB2BArPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((d) => (
-                <tr key={d.dealerCode}>
+                <tr key={d.dealerCode} {...rd(d)}>
                   <td className="mono"><b>{d.dealerCode}</b></td>
                   <td>{d.name}</td>
                   <td><span className="badge info">{d.dealerTier}</span></td>
@@ -360,7 +360,7 @@ export function ReportVendorWorkshopPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((s) => (
-                <tr key={s.id}>
+                <tr key={s.id} {...rd(s)}>
                   <td className="mono"><b>{s.code}</b></td>
                   <td>{s.name}</td>
                   <td><span className="badge primary">{VI_SUPPLIER_TYPE[s.supplierType] || s.supplierType}</span></td>

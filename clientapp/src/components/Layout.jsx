@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { Modal } from './UiComponents';
+import { Modal, RowDetailHost } from './UiComponents';
 
 export const NAV_GROUPS = [
   {
@@ -335,6 +335,8 @@ export function Layout({
           </div>
         </main>
       </div>
+
+      <RowDetailHost />
 
       {cmdOpen && (
         <Modal title="Tìm nhanh phân hệ (Ctrl+K)" onClose={() => setCmdOpen(false)}>

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, exportCurrentTable, fmtDT, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
+import { Drawer, Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 
 const VI_STATUS = {
   Draft: ['Bản nháp', 'secondary'],
@@ -164,7 +164,7 @@ export function ReorderPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((a) => (
-                <tr key={a.sku} className="clickable" onClick={() => onOpenPart(a.sku)}>
+                <tr key={a.sku} {...rd(a, () => onOpenPart(a.sku))}>
                   <td className="mono">
                     <b>{a.sku}</b>
                     <div className="muted">{a.oemCode || '—'}</div>
@@ -459,7 +459,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {prPag.paged.map((pr) => (
-                  <tr key={pr.id}>
+                  <tr key={pr.id} {...rd(pr)}>
                     <td className="mono"><b>{pr.prNo}</b></td>
                     <td className="mono">{pr.supplierCode} → {pr.warehouseCode}</td>
                     <td>{pr.requestedBy}</td>
@@ -514,7 +514,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
                 </thead>
                 <tbody>
                   {pag.paged.map((po) => (
-                    <tr key={po.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => openDetail(po.poNo)}>
+                    <tr key={po.id} {...rd(po, () => openDetail(po.poNo))}>
                       <td className="mono">
                         <b>{po.poNo}</b>
                       </td>
@@ -624,7 +624,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
                 {(selected.lines || []).map((l) => {
                   const rem = Math.max(0, l.orderedQty - l.receivedQty);
                   return (
-                    <tr key={l.id}>
+                    <tr key={l.id} {...rd(l)}>
                       <td>
                         <b className="mono">{l.sku}</b>
                         <div className="muted">{l.partName}</div>

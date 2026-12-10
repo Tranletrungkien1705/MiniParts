@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, downloadTableExport, fmtDate, fmtMoney, fmtNum, viStatus } from '../api';
-import { StatusBadge } from '../components/UiComponents';
+import { StatusBadge, rd } from '../components/UiComponents';
 
 function PageHeader({ title, subtitle }) {
   return (
@@ -44,7 +44,7 @@ function DataTable({ columns, rows, empty }) {
         </thead>
         <tbody>
           {rows.map((r, idx) => (
-            <tr key={r.id || r.shipmentNo || r.asnNo || r.waveNo || r.kitCode || r.claimNo || r.recallNo || r.invoiceNo || idx}>
+            <tr key={r.id || r.shipmentNo || r.asnNo || r.waveNo || r.kitCode || r.claimNo || r.recallNo || r.invoiceNo || idx} {...rd(r)}>
               {columns.map((c) => <td key={c.key}>{c.render ? c.render(r) : (r[c.key] ?? '—')}</td>)}
             </tr>
           ))}

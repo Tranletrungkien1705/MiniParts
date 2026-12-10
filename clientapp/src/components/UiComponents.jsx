@@ -258,3 +258,38 @@ export function SvgDonutChart({ slices, centerLabel = 'Chứng từ' }) {
     </div>
   );
 }
+
+// Nhấp đúp dòng bảng: rd(row) mở modal chi tiết chung; rd(row, fn) chạy fn (vd mở form sửa có sẵn).
+export function rd(row, fn) {
+  return {
+    className: 'clickable',
+    style: { cursor: 'pointer' },
+    title: 'Nhấp đúp để xem chi tiết',
+    onDoubleClick: () => (fn ? fn(row) : window.dispatchEvent(new CustomEvent('row-detail', { detail: row }))),
+  };
+}
+
+const humanize = (k) => k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase());
+
+export function RowDetailHost() {
+  const [row, setRow] = useState(null);
+  React.useEffect(() => {
+    const h = (e) => setRow(e.detail);
+    window.addEventListener('row-detail', h);
+    return () => window.removeEventListener('row-detail', h);
+  }, []);
+  if (!row) return null;
+  const entries = Object.entries(row).filter(([, v]) => v === null || typeof v !== 'object');
+  return (
+    <Modal title="Chi tiết dòng dữ liệu" onClose={() => setRow(null)}>
+      <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', gap: '6px 12px' }}>
+        {entries.map(([k, v]) => (
+          <React.Fragment key={k}>
+            <div className="muted">{humanize(k)}</div>
+            <div style={{ wordBreak: 'break-word' }}>{v === null || v === '' ? '—' : String(v)}</div>
+          </React.Fragment>
+        ))}
+      </div>
+    </Modal>
+  );
+}

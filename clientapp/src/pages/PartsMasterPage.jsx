@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, downloadExport, exportCurrentTable, fmtMoney } from '../api';
-import { Modal, PaginationBar, usePagination } from '../components/UiComponents';
+import { Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 import { VinaAvatar, VinaImageUploader } from '../vinacore-ui';
 
 const EMPTY_PART = {
@@ -263,7 +263,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {paged.map((p) => (
-                <tr key={p.sku} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => onOpenPart(p.sku, { history: false })}>
+                <tr key={p.sku} {...rd(p, () => onOpenPart(p.sku, { history: false }))}>
                   <td>
                     <VinaAvatar src={p.imageUrl} name={p.name} shape="rounded" size={38} />
                   </td>

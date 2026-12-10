@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
+import { Drawer, Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 
 const VI_STATUS = {
   Receiving: ['Đang tiếp nhận tại cổng kho', 'warning'],
@@ -215,7 +215,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((g) => (
-                <tr key={g.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => openDetail(g.grnNo)}>
+                <tr key={g.id} {...rd(g, () => openDetail(g.grnNo))}>
                   <td className="mono"><b>{g.grnNo}</b></td>
                   <td>
                     <b className="mono">{g.poNo}</b>
@@ -278,7 +278,7 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
                 {(selected.lines || []).map((l) => {
                   const editable = selected.status === 'IQC_Inspecting';
                   return (
-                    <tr key={l.id}>
+                    <tr key={l.id} {...rd(l)}>
                       <td><b className="mono">{l.sku}</b><div className="muted">{l.partName}</div></td>
                       <td className="right tnum">{l.orderedQty}</td>
                       <td className="right">
@@ -479,7 +479,7 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} {...rd(c)}>
                   <td className="mono"><b>{c.coreNo}</b></td>
                   <td className="mono">
                     <b>{c.roNo}</b>

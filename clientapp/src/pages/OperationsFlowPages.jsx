@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtDT, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
+import { Drawer, Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 
 const VI_STATUS = {
   Requested: ['Yêu cầu mới', 'warning'],
@@ -223,7 +223,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((w) => (
-                <tr key={w.id} className="clickable" title="Nhấp đúp để xem chi tiết" onDoubleClick={() => openDetail(w.reqNo)}>
+                <tr key={w.id} {...rd(w, () => openDetail(w.reqNo))}>
                   <td className="mono">
                     <b>{w.reqNo}</b>
                     <div className="muted">{w.roNo}</div>
@@ -344,7 +344,7 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
                 {(selected.lines || []).map((l) => {
                   const maxRet = Math.max(0, l.issuedQty - l.returnedQty);
                   return (
-                    <tr key={l.id}>
+                    <tr key={l.id} {...rd(l)}>
                       <td>
                         <b className="mono">{l.sku}</b> · <span className="muted">{l.locationBin || '—'}</span>
                         <div className="muted">{l.partName}</div>
@@ -679,7 +679,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((t) => (
-                <tr key={t.id} className="clickable" onClick={() => openDetail(t.transferNo)}>
+                <tr key={t.id} {...rd(t, () => openDetail(t.transferNo))}>
                   <td className="mono">
                     <b>{t.transferNo}</b>
                   </td>
@@ -773,7 +773,7 @@ export function TransfersPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {(selected.lines || []).map((l) => (
-                  <tr key={l.id}>
+                  <tr key={l.id} {...rd(l)}>
                     <td>
                       <b className="mono">{l.sku}</b>
                       <div className="muted">{l.partName}</div>
@@ -1088,7 +1088,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((c) => (
-                <tr key={c.id} className="clickable" onClick={() => openDetail(c.countNo)}>
+                <tr key={c.id} {...rd(c, () => openDetail(c.countNo))}>
                   <td className="mono">
                     <b>{c.countNo}</b>
                   </td>
@@ -1183,7 +1183,7 @@ export function CycleCountPage({ setSubbarActions, flash }) {
                 {(selected.lines || []).map((l) => {
                   const editable = selected.status === 'Scheduled' || selected.status === 'Counting' || selected.status === 'Rejected';
                   return (
-                    <tr key={l.id}>
+                    <tr key={l.id} {...rd(l)}>
                       <td>
                         <b className="mono">{l.sku}</b> · <span className="muted">{l.locationBin || '—'}</span>
                         <div className="muted">{l.partName}</div>

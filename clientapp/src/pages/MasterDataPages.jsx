@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtMoney } from '../api';
-import { Modal, PaginationBar, StatusBadge, usePagination } from '../components/UiComponents';
+import { Modal, PaginationBar, StatusBadge, usePagination, rd } from '../components/UiComponents';
 
 // ===== 1. KHO HÀNG & SƠ ĐỒ KỆ BIN =====
 export function WarehousesBinsPage({ setSubbarActions, flash }) {
@@ -194,7 +194,7 @@ export function WarehousesBinsPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {whPag.paged.map((w) => (
-                  <tr key={w.id}>
+                  <tr key={w.id} {...rd(w)}>
                     <td className="mono">
                       <b>{w.code}</b>
                       {w.isDefault && <div className="badge primary">Mặc định</div>}
@@ -254,7 +254,7 @@ export function WarehousesBinsPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {binPag.paged.map((b) => (
-                  <tr key={b.id}>
+                  <tr key={b.id} {...rd(b)}>
                     <td className="mono">
                       <b>{b.warehouseCode}</b>
                     </td>
@@ -556,7 +556,7 @@ export function SuppliersMasterPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((s) => (
-                <tr key={s.id}>
+                <tr key={s.id} {...rd(s, () => setModal({ ...s }))}>
                   <td className="mono">
                     <b>{s.code}</b>
                   </td>
@@ -804,7 +804,7 @@ export function DealersMasterPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((d) => (
-                <tr key={d.id}>
+                <tr key={d.id} {...rd(d, () => setModal({ ...d }))}>
                   <td className="mono">
                     <b>{d.dealerCode}</b>
                   </td>
@@ -1034,7 +1034,7 @@ export function CategoriesMasterPage({ setSubbarActions, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} {...rd(c, () => setModal({ ...c }))}>
                   <td className="mono">
                     <b>{c.code}</b>
                   </td>

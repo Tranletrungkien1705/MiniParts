@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api, downloadExport, exportCurrentTable, fmtDT, fmtMoney } from '../api';
-import { Drawer, Modal, PaginationBar, usePagination } from '../components/UiComponents';
+import { Drawer, Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 
 const VI_STATUS = {
   Draft: ['Bản nháp', 'secondary'],
@@ -268,7 +268,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {rmaPag.paged.map((r) => (
-                  <tr key={r.id}>
+                  <tr key={r.id} {...rd(r)}>
                     <td className="mono"><b>{r.rmaNo}</b></td>
                     <td className="mono">{r.orderNo}</td>
                     <td className="mono">{r.dealerCode}</td>
@@ -335,7 +335,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
                 </thead>
                 <tbody>
                   {pag.paged.map((o) => (
-                    <tr key={o.orderNo} className="clickable" onClick={() => openDetail(o.orderNo)}>
+                    <tr key={o.orderNo} {...rd(o, () => openDetail(o.orderNo))}>
                       <td className="mono">
                         <b>{o.orderNo}</b>
                       </td>
@@ -464,7 +464,7 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
               </thead>
               <tbody>
                 {(selected.lines || []).map((l, idx) => (
-                  <tr key={idx}>
+                  <tr key={idx} {...rd(l)}>
                     <td className="mono">{l.sku}</td>
                     <td>{l.name}</td>
                     <td className="right tnum">{l.qty}</td>
@@ -693,7 +693,7 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
             </thead>
             <tbody>
               {pag.paged.map((m) => (
-                <tr key={m.id} className="clickable" onClick={() => onOpenPart(m.sku)}>
+                <tr key={m.id} {...rd(m, () => onOpenPart(m.sku))}>
                   <td className="mono">{fmtDT(m.at)}</td>
                   <td className="mono">
                     <b>{m.sku}</b>
