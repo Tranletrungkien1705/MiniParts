@@ -63,6 +63,16 @@ export async function downloadExport(url, fallbackName, opts = {}) {
   }
   const blob = await res.blob();
   const blobUrl = URL.createObjectURL(blob);
+  const isPdf = /\.pdf(\?|$)/i.test(fallbackName || '') || /\.pdf(\?|$)/i.test(url || '') || blob.type === 'application/pdf';
+  if (isPdf && typeof window !== 'undefined' && typeof window.__VINACORE_OPEN_PDF_PREVIEW__ === 'function') {
+    window.__VINACORE_OPEN_PDF_PREVIEW__({
+      url: blobUrl,
+      title: opts?.body?.title || fallbackName,
+      fileName: fallbackName,
+      revokeOnClose: true,
+    });
+    return;
+  }
   const a = document.createElement('a');
   a.href = blobUrl;
   a.download = fallbackName;

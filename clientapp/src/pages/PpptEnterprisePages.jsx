@@ -59,6 +59,12 @@ function DataTable({ columns, rows, empty }) {
 }
 
 function openVoucherPdf(url, flash) {
+  const fileName = url.split('/').pop() || 'phieu-in.pdf';
+  if (typeof window !== 'undefined' && typeof window.__VINACORE_OPEN_PDF_PREVIEW__ === 'function') {
+    window.__VINACORE_OPEN_PDF_PREVIEW__({ url, title: fileName, fileName, revokeOnClose: false });
+    flash?.(true, 'Đang mở xem trước phiếu in PDF tiếng Việt...');
+    return;
+  }
   window.open(url, '_blank', 'noopener,noreferrer');
   flash?.(true, 'Đang mở phiếu in PDF tiếng Việt...');
 }
