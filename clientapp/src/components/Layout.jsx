@@ -1,77 +1,139 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Award,
+  BadgeDollarSign,
+  BarChart3,
+  BookLock,
+  BookOpen,
+  Boxes,
+  Briefcase,
+  Building2,
+  Car,
+  ChevronDown,
+  ChevronRight,
+  ClipboardCheck,
+  ClipboardList,
+  Clock,
+  Database,
+  ExternalLink,
+  Factory,
+  FileCheck2,
+  FileSpreadsheet,
+  FileText,
+  FolderTree,
+  Globe2,
+  History,
+  Layers,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  MapPin,
+  Menu,
+  Package,
+  PackageCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PieChart,
+  ReceiptText,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Ship,
+  ShoppingCart,
+  SlidersHorizontal,
+  Store,
+  Tags,
+  TrendingUp,
+  Truck,
+  User,
+  Warehouse,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { Modal, RowDetailHost } from './UiComponents';
-import { VinaLanguageSwitcher } from '../vinacore-ui/index.js';
+import { VinaAppSwitcherButton, VinaLanguageSwitcher, VinaNotifBell } from '../vinacore-ui/index.js';
+
+const IC = { size: 18, strokeWidth: 1.85, 'aria-hidden': true };
 
 export const NAV_GROUPS = [
   {
     key: 'tier1-plan',
+    icon: ShoppingCart,
     label: '1. Đề xuất & Đơn mua hàng',
     items: [
-      { path: '/', label: 'Bảng điều hành Kho phụ tùng', group: '1. Đề xuất & Đơn mua hàng' },
-      { path: '/operations/reorder', label: 'Tái đặt hàng theo định mức tồn', group: '1. Đề xuất & Đơn mua hàng' },
-      { path: '/operations/purchase-orders', label: 'Đề xuất & Đơn mua hàng nhà cung cấp', group: '1. Đề xuất & Đơn mua hàng' },
-      { path: '/master/suppliers', label: 'Nhà cung cấp & Hãng sản xuất', group: '1. Đề xuất & Đơn mua hàng' },
+      { path: '/', icon: LayoutDashboard, label: 'Bảng điều hành Kho phụ tùng', group: '1. Đề xuất & Đơn mua hàng' },
+      { path: '/operations/reorder', icon: RefreshCw, label: 'Tái đặt hàng theo định mức tồn', group: '1. Đề xuất & Đơn mua hàng' },
+      { path: '/operations/purchase-orders', icon: ClipboardList, label: 'Đề xuất & Đơn mua hàng nhà cung cấp', group: '1. Đề xuất & Đơn mua hàng' },
+      { path: '/master/suppliers', icon: Factory, label: 'Nhà cung cấp & Hãng sản xuất', group: '1. Đề xuất & Đơn mua hàng' },
     ],
   },
   {
     key: 'tier2-warehouse',
+    icon: Warehouse,
     label: '2. Kho kệ, Mã thay thế & Cấp xưởng',
     items: [
-      { path: '/operations/grn', label: 'Phiếu nhập kho · Kiểm tra chất lượng · Cất hàng lên kệ', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
-      { path: '/master/fitment', label: 'Dòng xe tương thích & Mã phụ tùng thay thế', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
-      { path: '/operations/workshop', label: 'Lĩnh phụ tùng theo Phiếu sửa chữa xưởng', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
-      { path: '/operations/transfers', label: 'Điều chuyển kho & Xuất kho nội bộ', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
-      { path: '/operations/cycle-counts', label: 'Kiểm kê mù · Khóa kệ & Chênh lệch tồn thực tế', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
-      { path: '/operations/movements', label: 'Thẻ kho & Nhật ký Nhập-Xuất-Tồn', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/grn', icon: PackageCheck, label: 'Phiếu nhập kho · Kiểm tra chất lượng · Cất hàng lên kệ', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/master/fitment', icon: Car, label: 'Dòng xe tương thích & Mã phụ tùng thay thế', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/workshop', icon: Wrench, label: 'Lĩnh phụ tùng theo Phiếu sửa chữa xưởng', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/transfers', icon: ArrowLeftRight, label: 'Điều chuyển kho & Xuất kho nội bộ', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/cycle-counts', icon: ClipboardCheck, label: 'Kiểm kê mù · Khóa kệ & Chênh lệch tồn thực tế', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
+      { path: '/operations/movements', icon: History, label: 'Thẻ kho & Nhật ký Nhập-Xuất-Tồn', group: '2. Kho kệ, Mã thay thế & Cấp xưởng' },
     ],
   },
   {
     key: 'tier3-finance',
+    icon: BarChart3,
     label: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán',
     items: [
-      { path: '/operations/b2b-orders', label: 'Đơn bán sỉ đại lý, Hóa đơn điện tử & Phiếu trả hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/operations/core-returns', label: 'Thu hồi xác phụ tùng cũ', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/nxt-tt200', label: 'Nhập-Xuất-Tồn tổng hợp', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/valuation-abc', label: 'Định giá tồn kho & Phân loại nhóm hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/aging', label: 'Tuổi tồn kho & Hàng chậm luân chuyển (trên 90 ngày)', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/stockout', label: 'Tỷ lệ đáp ứng, Vòng quay & Thiếu hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/b2b-ar', label: 'Doanh thu & Công nợ phải thu đại lý', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
-      { path: '/reports/vendor-workshop', label: 'Hiệu suất giao hàng nhà cung cấp & Hao hụt', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/operations/b2b-orders', icon: Building2, label: 'Đơn bán sỉ đại lý, Hóa đơn điện tử & Phiếu trả hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/operations/core-returns', icon: RotateCcw, label: 'Thu hồi xác phụ tùng cũ', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/nxt-tt200', icon: FileSpreadsheet, label: 'Nhập-Xuất-Tồn tổng hợp', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/valuation-abc', icon: PieChart, label: 'Định giá tồn kho & Phân loại nhóm hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/aging', icon: Clock, label: 'Tuổi tồn kho & Hàng chậm luân chuyển (trên 90 ngày)', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/stockout', icon: TrendingUp, label: 'Tỷ lệ đáp ứng, Vòng quay & Thiếu hàng', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/b2b-ar', icon: ReceiptText, label: 'Doanh thu & Công nợ phải thu đại lý', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
+      { path: '/reports/vendor-workshop', icon: Award, label: 'Hiệu suất giao hàng nhà cung cấp & Hao hụt', group: '3. Bán sỉ đại lý, Xác cũ & Báo cáo kế toán' },
     ],
   },
   {
     key: 'tier4-master',
+    icon: Database,
     label: '4. Danh mục chuẩn & Bảng giá bán sỉ',
     items: [
-      { path: '/master/parts', label: 'Danh mục phụ tùng chính hãng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
-      { path: '/master/warehouses', label: 'Kho hàng & Sơ đồ vị trí kệ', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
-      { path: '/master/bin-lots', label: 'Tồn kho theo kệ & lô hàng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
-      { path: '/master/dealers', label: 'Đại lý bán sỉ & Hạn mức tín dụng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
-      { path: '/master/price-lists', label: 'Bảng giá & Chiết khấu bán sỉ đại lý', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
-      { path: '/master/categories', label: 'Nhóm phụ tùng & Thuế giá trị gia tăng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
-      { path: '/master/config', label: 'Đơn vị tính, Lý do chứng từ & Đơn vị vận chuyển', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/parts', icon: Package, label: 'Danh mục phụ tùng chính hãng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/warehouses', icon: MapPin, label: 'Kho hàng & Sơ đồ vị trí kệ', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/bin-lots', icon: Layers, label: 'Tồn kho theo kệ & lô hàng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/dealers', icon: Store, label: 'Đại lý bán sỉ & Hạn mức tín dụng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/price-lists', icon: Tags, label: 'Bảng giá & Chiết khấu bán sỉ đại lý', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/categories', icon: FolderTree, label: 'Nhóm phụ tùng & Thuế giá trị gia tăng', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
+      { path: '/master/config', icon: SlidersHorizontal, label: 'Đơn vị tính, Lý do chứng từ & Đơn vị vận chuyển', group: '4. Danh mục chuẩn & Bảng giá bán sỉ' },
     ],
   },
   {
     key: 'tier5-pppt',
+    icon: Briefcase,
     label: '5. Nghiệp vụ phân phối & Kế toán kho',
     items: [
-      { path: '/pppt/pricing-requests', label: 'Đổi giá, Đề nghị giá 2 cấp & Đồng bộ giá', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
-      { path: '/pppt/warehouse-shipping', label: 'Yêu cầu xuất kho, Phiếu vận chuyển & Khiếu nại thừa/thiếu/hư hỏng', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
-      { path: '/pppt/purchase-invoices', label: 'Hóa đơn mua hàng & Đối khớp 3 bên', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
-      { path: '/pppt/quotations-ar', label: 'Báo giá bán sỉ, Công nợ phải thu đại lý & Giảm trừ công nợ', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
-      { path: '/pppt/accounting-bo', label: 'Khóa kỳ, Bút toán sổ cái & Hàng đặt thiếu chờ bổ sung', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
-      { path: '/pppt/masters-security', label: 'Phân quyền kho, Chữ ký số & Hóa đơn điện tử', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/pricing-requests', icon: BadgeDollarSign, label: 'Đổi giá, Đề nghị giá 2 cấp & Đồng bộ giá', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/warehouse-shipping', icon: Truck, label: 'Yêu cầu xuất kho, Phiếu vận chuyển & Khiếu nại thừa/thiếu/hư hỏng', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/purchase-invoices', icon: FileCheck2, label: 'Hóa đơn mua hàng & Đối khớp 3 bên', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/quotations-ar', icon: FileText, label: 'Báo giá bán sỉ, Công nợ phải thu đại lý & Giảm trừ công nợ', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/accounting-bo', icon: BookLock, label: 'Khóa kỳ, Bút toán sổ cái & Hàng đặt thiếu chờ bổ sung', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
+      { path: '/pppt/masters-security', icon: ShieldCheck, label: 'Phân quyền kho, Chữ ký số & Hóa đơn điện tử', group: '5. Nghiệp vụ phân phối & Kế toán kho' },
     ],
   },
   {
     key: 'tier6-p2',
+    icon: Globe2,
     label: '6. Nhập khẩu, Kho thông minh & Chất lượng',
     items: [
-      { path: '/p2/import-logistics', label: 'Lô nhập khẩu, Thông báo giao hàng trước & Phân bổ chi phí nhập khẩu', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
-      { path: '/p2/warehouse-kits', label: 'Cất hàng lên kệ, Phiếu lấy hàng gộp, Bộ phụ tùng & Số khung xe', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
-      { path: '/p2/quality-recall', label: 'Khiếu nại chất lượng, Thu hồi phụ tùng lỗi & Hóa đơn điện tử', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
+      { path: '/p2/import-logistics', icon: Ship, label: 'Lô nhập khẩu, Thông báo giao hàng trước & Phân bổ chi phí nhập khẩu', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
+      { path: '/p2/warehouse-kits', icon: Boxes, label: 'Cất hàng lên kệ, Phiếu lấy hàng gộp, Bộ phụ tùng & Số khung xe', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
+      { path: '/p2/quality-recall', icon: AlertTriangle, label: 'Khiếu nại chất lượng, Thu hồi phụ tùng lỗi & Hóa đơn điện tử', group: '6. Nhập khẩu, Kho thông minh & Chất lượng' },
     ],
   },
 ];
@@ -150,145 +212,172 @@ export function Layout({
 
   return (
     <div className="vc-shell">
-      <header className="vc-topbar">
-        <div className="vc-topbar-brand-wrap">
-          <button
-            type="button"
-            className="vc-hamburger-btn mp-hamburger"
-            aria-label="Mở menu điều hướng"
-            onClick={() => setMobileNavOpen(true)}
-          >
-            ☰
-          </button>
-          <button
-            type="button"
-            className="vc-top-btn"
-            style={{ padding: '6px 9px' }}
-            title={collapsed ? 'Mở menu trái' : 'Thu gọn menu trái'}
-            aria-label={collapsed ? 'Mở menu trái' : 'Thu gọn menu trái'}
-            onClick={() => setCollapsed((c) => !c)}
-          >
-            {collapsed ? '☰' : '⇄'}
-          </button>
-          <NavLink to="/" className="vc-brand">
-            <div className="vc-brand-mark">MP</div>
-            <div>
+      {mobileNavOpen && (
+        <div
+          className="mobile-nav-backdrop"
+          aria-hidden="true"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      <aside className={`vc-sidebar${collapsed ? ' collapsed' : ''}${mobileNavOpen ? ' mobile-open' : ''}`} aria-label="Điều hướng MiniParts">
+        <div className="vc-sidebar-head">
+          <NavLink to="/" className="vc-brand" onClick={() => setMobileNavOpen(false)}>
+            <div className="vc-brand-mark"><Package {...IC} /></div>
+            <div style={{ minWidth: 0 }}>
               <div className="vc-brand-name">MiniParts</div>
-              <div className="vc-brand-sub">Chuỗi cung ứng Phụ tùng chính hãng</div>
+              <div className="vc-brand-sub">Chuỗi cung ứng Phụ tùng</div>
             </div>
           </NavLink>
-        </div>
-
-        <div className="vc-top-context" style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, padding: '0 12px', overflow: 'hidden' }}>
-          <span className="vc-top-crumb-group" style={{ fontSize: 12, color: 'rgba(255,255,255,0.72)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {currentItem.group}
-          </span>
-          <span style={{ color: 'rgba(255,255,255,0.4)' }}>/</span>
-          <strong style={{ fontSize: 13, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {currentItem.label}
-          </strong>
-        </div>
-
-        <div className="vc-top-right">
-          <VinaLanguageSwitcher />
           <button
             type="button"
-            className="vc-top-btn"
-            onClick={() => {
-              setCmdQuery('');
-              setCmdOpen(true);
-            }}
-          >
-            Tìm nhanh <span className="vc-kbd">Ctrl+K</span>
-          </button>
-          <button
-            type="button"
-            className="vc-top-btn"
-            onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
-          >
-            {session?.authenticated
-              ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
-              : 'Đăng nhập MiniSSO'}
-          </button>
-          {session?.authenticated && (
-            <button type="button" className="vc-top-btn" onClick={onLogout}>
-              Đăng xuất
-            </button>
-          )}
-        </div>
-      </header>
-
-      <div className="vc-body">
-        {mobileNavOpen && (
-          <div
-            className="mobile-nav-backdrop"
-            aria-hidden="true"
+            className="vc-sidebar-close"
+            aria-label="Đóng menu"
             onClick={() => setMobileNavOpen(false)}
+          >
+            <X {...IC} />
+          </button>
+        </div>
+
+        <div className="vc-sidebar-search">
+          <Search size={15} strokeWidth={1.85} className="vc-sidebar-search-ico" aria-hidden="true" />
+          <input
+            type="text"
+            placeholder="Lọc nhanh menu..."
+            aria-label="Lọc nhanh menu..."
+            value={navFilter}
+            onChange={(e) => setNavFilter(e.target.value)}
           />
-        )}
-        <aside className={`vc-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
-          <div className="vc-sidebar-head">
-            <span className="vc-sidebar-title">Điều hướng Hệ thống</span>
-            <button type="button" className="vc-collapse-btn" onClick={() => setCollapsed((c) => !c)} title="Thu gọn / Mở rộng">
-              ⇄
-            </button>
-            <button
-              type="button"
-              className="vc-sidebar-close"
-              aria-label="Đóng menu"
-              onClick={() => setMobileNavOpen(false)}
-            >
-              ✕
-            </button>
-          </div>
-          <div className="vc-sidebar-search">
-            <input
-              placeholder="Lọc màn hình..."
-              value={navFilter}
-              onChange={(e) => setNavFilter(e.target.value)}
-            />
-          </div>
-          <div className="vc-subnav">
-            {NAV_GROUPS.map((g) => {
-              const q = navFilter.trim().toLowerCase();
-              const filtered = g.items.filter((it) => !q || it.label.toLowerCase().includes(q));
-              if (filtered.length === 0) return null;
-              const isOpen = Boolean(q) || Boolean(openGroups[g.key]);
-              return (
-                <div key={g.key}>
-                  <button
-                    type="button"
-                    className="vc-nav-group"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleGroup(g.key)}
-                  >
+        </div>
+
+        <nav className="vc-subnav">
+          {NAV_GROUPS.map((g) => {
+            const q = navFilter.trim().toLowerCase();
+            const filtered = g.items.filter((it) => !q || it.label.toLowerCase().includes(q));
+            if (filtered.length === 0) return null;
+            const isOpen = Boolean(q) || Boolean(openGroups[g.key]);
+            const GroupIcon = g.icon;
+            return (
+              <div key={g.key} className="vc-nav-section">
+                <button
+                  type="button"
+                  className={`vc-nav-group${isOpen ? ' is-open' : ''}`}
+                  aria-expanded={isOpen}
+                  onClick={() => toggleGroup(g.key)}
+                >
+                  <span className="vc-nav-group-label">
+                    <span className="vc-nav-ico" aria-hidden="true"><GroupIcon {...IC} /></span>
                     <span>{g.label}</span>
-                    <span className="vc-nav-chev">{isOpen ? '▾' : '▸'}</span>
-                  </button>
-                  {isOpen && filtered.map((it) => (
+                  </span>
+                  <span className="vc-nav-chev" aria-hidden="true">
+                    {isOpen ? <ChevronDown size={16} strokeWidth={1.85} /> : <ChevronRight size={16} strokeWidth={1.85} />}
+                  </span>
+                </button>
+                {isOpen && filtered.map((it) => {
+                  const ItemIcon = it.icon;
+                  return (
                     <NavLink
                       key={it.path}
                       to={it.path}
                       end={it.path === '/'}
-                      className={({ isActive }) => `vc-sublink ${isActive ? 'active' : ''}`}
+                      className={({ isActive }) => `vc-sublink${isActive ? ' active' : ''}`}
                       onClick={() => setMobileNavOpen(false)}
                     >
-                      <span>{it.label}</span>
+                      <span className="vc-nav-ico" aria-hidden="true"><ItemIcon {...IC} /></span>
+                      <span className="vc-sublink-text">{it.label}</span>
                     </NavLink>
-                  ))}
-                </div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            );
+          })}
+        </nav>
+
+        <div className="vc-sidebar-foot">
+          <a href={ssoPortalUrl} target="_blank" rel="noreferrer" className="vc-foot-link">
+            <ExternalLink size={14} strokeWidth={1.85} aria-hidden="true" />
+            <span>Cổng ứng dụng</span>
+          </a>
+          <a href="/swagger" target="_blank" rel="noreferrer" className="vc-foot-link">
+            <BookOpen size={14} strokeWidth={1.85} aria-hidden="true" />
+            <span>Tài liệu kỹ thuật</span>
+          </a>
+        </div>
+      </aside>
+
+      <div className="vc-main-wrap">
+        <header className="vc-topbar">
+          <div className="vc-topbar-left">
+            <button
+              type="button"
+              className="vc-hamburger-btn"
+              aria-label="Mở menu điều hướng"
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((v) => !v)}
+            >
+              <Menu {...IC} />
+            </button>
+            <button
+              type="button"
+              className="vc-sidebar-toggle-btn"
+              title={collapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+              aria-label={collapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+              onClick={() => setCollapsed((c) => !c)}
+            >
+              {collapsed ? <PanelLeftOpen {...IC} /> : <PanelLeftClose {...IC} />}
+            </button>
+            <VinaAppSwitcherButton />
+            <div className="vc-topbar-crumb">
+              <span className="vc-top-crumb-group">{currentItem.group}</span>
+              <span className="vc-top-crumb-sep">/</span>
+              <strong className="vc-top-crumb-cur">{currentItem.label}</strong>
+            </div>
           </div>
-          <div className="vc-sidebar-foot">
-            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              ← Cổng ứng dụng
-            </a>
-            <a href="/swagger" target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              Tài liệu kỹ thuật
-            </a>
+
+          <div className="vc-topbar-actions">
+            <button
+              type="button"
+              className="vc-tb-btn vc-tb-search"
+              title="Tìm nhanh màn hình (Ctrl+K)"
+              aria-label="Tìm nhanh màn hình"
+              onClick={() => {
+                setCmdQuery('');
+                setCmdOpen(true);
+              }}
+            >
+              <Search {...IC} />
+              <span className="vc-tb-label">Tìm nhanh</span>
+              <span className="vc-kbd">Ctrl+K</span>
+            </button>
+            <VinaNotifBell />
+            <VinaLanguageSwitcher />
+            <button
+              type="button"
+              className="vc-tb-btn vc-tb-user"
+              onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
+              title={session?.authenticated ? (session.email || session.name || 'Tài khoản') : 'Đăng nhập MiniSSO'}
+            >
+              {session?.authenticated ? <User {...IC} /> : <LogIn {...IC} />}
+              <span className="vc-tb-user-name">
+                {session?.authenticated
+                  ? `${session.tenant ? `[${session.tenant}] ` : ''}${session.name || session.email || 'Tài khoản'}`
+                  : 'Đăng nhập MiniSSO'}
+              </span>
+            </button>
+            {session?.authenticated && (
+              <button
+                type="button"
+                className="vc-tb-btn vc-tb-logout"
+                onClick={onLogout}
+                title="Đăng xuất"
+                aria-label="Đăng xuất"
+              >
+                <LogOut {...IC} />
+                <span className="vc-tb-label">Đăng xuất</span>
+              </button>
+            )}
           </div>
-        </aside>
+        </header>
 
         <main className="vc-main">
           <div className="vc-subbar">
@@ -306,7 +395,8 @@ export function Layout({
                   onClick={() => handleScreenExport('xlsx')}
                   title={`Xuất Excel (.xlsx) · ${pageExport?.title || currentItem.label}`}
                 >
-                  {exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}
+                  <FileSpreadsheet size={15} strokeWidth={1.85} aria-hidden="true" />
+                  <span>{exportBusy === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
                 </button>
               )}
               {pageExport?.onExportPdf && (
@@ -317,7 +407,8 @@ export function Layout({
                   onClick={() => handleScreenExport('pdf')}
                   title={`In / Tải PDF · ${pageExport?.title || currentItem.label}`}
                 >
-                  {exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}
+                  <FileText size={15} strokeWidth={1.85} aria-hidden="true" />
+                  <span>{exportBusy === 'pdf' ? 'Đang tạo...' : 'In / Tải PDF'}</span>
                 </button>
               )}
               {subbarActions}
@@ -352,22 +443,26 @@ export function Layout({
           <div className="cmd-list">
             {ALL_ITEMS.filter(
               (it) => !cmdQuery.trim() || `${it.label} ${it.group}`.toLowerCase().includes(cmdQuery.trim().toLowerCase())
-            ).map((it) => (
-              <button
-                key={it.path}
-                type="button"
-                className="cmd-item"
-                onClick={() => {
-                  setCmdOpen(false);
-                  navigate(it.path);
-                }}
-              >
-                <span>
-                  <b>{it.label}</b>
-                </span>
-                <span className="muted">{it.group}</span>
-              </button>
-            ))}
+            ).map((it) => {
+              const ItemIcon = it.icon;
+              return (
+                <button
+                  key={it.path}
+                  type="button"
+                  className="cmd-item"
+                  onClick={() => {
+                    setCmdOpen(false);
+                    navigate(it.path);
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <ItemIcon size={16} strokeWidth={1.85} aria-hidden="true" />
+                    <b>{it.label}</b>
+                  </span>
+                  <span className="muted">{it.group}</span>
+                </button>
+              );
+            })}
           </div>
         </Modal>
       )}

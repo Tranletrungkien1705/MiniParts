@@ -5,7 +5,7 @@ import { getSsoOrigin, setSsoOrigin, ssoUrl } from './vinacore-ui/config/ssoOrig
 import { Layout } from './components/Layout';
 import { PartDrawer } from './components/PartDrawer';
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
-import { VinaAppRail } from './vinacore-ui/index.js';
+import { VinaRowDetailHost } from './vinacore-ui/index.js';
 import { DashboardPage } from './pages/DashboardPage';
 import { PartsMasterPage } from './pages/PartsMasterPage';
 import { CategoriesMasterPage, DealersMasterPage, SuppliersMasterPage, WarehousesBinsPage } from './pages/MasterDataPages';
@@ -229,9 +229,8 @@ function AppInner() {
   }
 
   return (
-    <div style={{ display: 'flex', width: '100%', minHeight: '100dvh' }}>
-      <VinaAppRail activeKey="PARTS" userInitial={(session?.name || session?.email || 'U').charAt(0).toUpperCase()} />
-      <div style={{ flex: 1, minWidth: 0 }}>
+    <>
+      <VinaRowDetailHost />
       <Layout
         session={session}
         onStartSsoLogin={startSsoLogin}
@@ -288,7 +287,6 @@ function AppInner() {
           flash={flash}
         />
       </Layout>
-      </div>
 
       <VinaCopilotDrawer
         key={session?.email || 'guest'}
@@ -306,7 +304,7 @@ function AppInner() {
         ]}
         onActionConfirmed={() => setRefreshTick((t) => t + 1)}
       />
-    </div>
+    </>
   );
 }
 
