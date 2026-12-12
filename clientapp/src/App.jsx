@@ -29,6 +29,7 @@ import {
   SmartWarehouseAndKitPage,
   QualityRecallAndEInvoicePage,
 } from './pages/P2EnterprisePages';
+import { PpptDocumentDetailPage } from './pages/PpptDocumentDetailPage';
 
 function AppInner() {
   const location = useLocation();
@@ -296,9 +297,13 @@ function AppInner() {
           <Route path="/pppt/quotations-ar" element={<PpptQuotationsArPage {...pageProps} />} />
           <Route path="/pppt/accounting-bo" element={<PpptAccountingBoPage {...pageProps} />} />
           <Route path="/pppt/masters-security" element={<PpptMastersSecurityPage {...pageProps} />} />
+          <Route path="/pppt/:docType/new" element={<PpptDocumentDetailPage namespace="pppt" mode="new" {...pageProps} />} />
+          <Route path="/pppt/:docType/:id" element={<PpptDocumentDetailPage namespace="pppt" mode="detail" {...pageProps} />} />
           <Route path="/p2/import-logistics" element={<ImportLogisticsPage {...pageProps} />} />
           <Route path="/p2/warehouse-kits" element={<SmartWarehouseAndKitPage {...pageProps} />} />
           <Route path="/p2/quality-recall" element={<QualityRecallAndEInvoicePage {...pageProps} />} />
+          <Route path="/p2/:docType/new" element={<PpptDocumentDetailPage namespace="p2" mode="new" {...pageProps} />} />
+          <Route path="/p2/:docType/:id" element={<PpptDocumentDetailPage namespace="p2" mode="detail" {...pageProps} />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 

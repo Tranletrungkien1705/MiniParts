@@ -24,6 +24,7 @@ public interface IExportService
     Task<byte[]?> ExportCycleCountSlipPdfAsync(string countNo, CancellationToken ct = default);
     Task<byte[]?> ExportStockOutSlipPdfAsync(string orderNo, CancellationToken ct = default);
     Task<byte[]?> ExportShippingNoteSlipPdfAsync(string noteNo, CancellationToken ct = default);
+    Task<byte[]?> ExportEInvoiceSlipPdfAsync(string key, CancellationToken ct = default);
     byte[] ExportTableExcel(ExportTableRequest req);
     byte[] ExportTablePdf(ExportTableRequest req);
 }
@@ -498,6 +499,66 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
             lines.Select((l, i) => new[] { (i + 1).ToString(), l.PartSku, l.PartName, l.Qty.ToString("N0"), l.WeightKg.ToString("N1") }).ToList(),
             $"CƯỚC VẬN CHUYỂN: {note.FreightFee:N0} VNĐ · COD: {note.CodAmount:N0} VNĐ",
             ["KHO XUẤT HÀNG", "TÀI XẾ / ĐƠN VỊ VC", "KHÁCH HÀNG KÝ NHẬN POD"]);
+    }
+
+    public async Task<byte[]?> ExportEInvoiceSlipPdfAsync(string key, CancellationToken ct = default)
+    {
+        var k = key.Trim();
+        IssuedEInvoice? inv = null;
+        if (long.TryParse(k, out var id))
+            inv = await db.IssuedEInvoices.AsNoTracking().FirstOrDefaultAsync(e => e.TenantId == tenant.OrgId && e.Id == id, ct);
+        inv ??= await db.IssuedEInvoices.AsNoTracking().FirstOrDefaultAsync(e => e.TenantId == tenant.OrgId && e.InvoiceNo == k, ct);
+        if (inv is null) return null;
+
+        var cfg = await db.EInvoiceSysConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == tenant.OrgId, ct);
+        var rows = new List<string[]>();
+        if (!string.IsNullOrWhiteSpace(inv.XmlPayload))
+        {
+            try
+            {
+                var doc = System.Xml.Linq.XDocument.Parse(inv.XmlPayload);
+                int idx = 1;
+                foreach (var n in doc.Descendants("HHDVu"))
+                {
+                    decimal.TryParse(n.Element("SLuong")?.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var qty);
+                    decimal.TryParse(n.Element("DGia")?.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var price);
+                    decimal.TryParse(n.Element("ThTien")?.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var lineTotal);
+                    rows.Add([
+                        (idx++).ToString(),
+                        n.Element("MHHDVu")?.Value ?? "-",
+                        n.Element("THHDVu")?.Value ?? "-",
+                        n.Element("DVTinh")?.Value ?? "Cái",
+                        qty.ToString("N0"),
+                        $"{price:N0}",
+                        $"{lineTotal:N0}"
+                    ]);
+                }
+            }
+            catch { }
+        }
+        if (rows.Count == 0)
+        {
+            rows.Add(["1", "PT-TONGHOP", "Phụ tùng chính hãng theo hóa đơn", "Lô", "1", $"{inv.Subtotal:N0}", $"{inv.Subtotal:N0}"]);
+        }
+
+        const double usableW = 523;
+        return RenderVoucherSlipPdf(
+            "HÓA ĐƠN GIÁ TRỊ GIA TĂNG ĐIỆN TỬ (CHUẨN THÔNG TƯ 78)",
+            $"{inv.FormNo}{inv.InvoiceSeries} · Số {inv.InvoiceNo}",
+            [
+                ("Đơn vị bán hàng", cfg?.SellerName ?? "Công ty Phân phối Phụ tùng Chính hãng VinaCore"),
+                ("MST bên bán", cfg?.SellerTaxCode ?? "0108123499"),
+                ("Đơn vị mua hàng", inv.BuyerName),
+                ("MST bên mua", string.IsNullOrWhiteSpace(inv.BuyerTaxCode) ? "-" : inv.BuyerTaxCode),
+                ("Mã CQT / Trạng thái", $"{(string.IsNullOrWhiteSpace(inv.TaxAuthorityCode) ? "Chưa cấp mã" : inv.TaxAuthorityCode)} · {inv.Status}"),
+                ("Ngày phát hành", inv.IssuedAt.ToString("dd/MM/yyyy HH:mm"))
+            ],
+            ["STT", "Mã SKU", "Tên hàng hóa, dịch vụ", "ĐVT", "SL", "Đơn giá", "Thành tiền (VNĐ)"],
+            [28, 78, 175, 38, 38, 78, usableW - 435],
+            [false, false, false, false, true, true, true],
+            rows,
+            $"CỘNG TIỀN HÀNG: {inv.Subtotal:N0} VNĐ · THUẾ GTGT: {inv.VatAmount:N0} VNĐ · TỔNG THANH TOÁN: {inv.TotalAmount:N0} VNĐ",
+            ["NGƯỜI MUA HÀNG", "KẾ TOÁN TRƯỞNG", "ĐẠI DIỆN BÊN BÁN (KÝ SỐ XAdES)"]);
     }
 
     public byte[] ExportTableExcel(ExportTableRequest req)

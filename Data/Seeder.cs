@@ -968,7 +968,7 @@ public static class Seeder
         {
             db.PriceSyncJobRuns.Add(new PriceSyncJobRun
             {
-                OrgId = org, Tid = now.ToUniversalTime().ToString("yyyyMMdd.HHmmss"), TriggeredBy = "Scheduler-23h",
+                OrgId = org, Tid = now.ToUniversalTime().AddMinutes(-1).ToString("yyyyMMdd.HHmmss"), TriggeredBy = "Scheduler-23h",
                 OverallStatus = "Success", Block1InactiveStatus = "OK", Block1Count = 3,
                 Block2ActiveStatus = "OK", Block2Count = 28, Block3SendDmsStatus = "OK", Block3Count = 28,
                 Block4SendMailStatus = "OK", TotalAttempts = 4, EmailNotified = true,
@@ -978,5 +978,279 @@ public static class Seeder
         }
 
         await db.SaveChangesAsync();
+
+        // ===== SEED MULTI-LINE TRANSACTIONAL SAMPLES FOR 10 PPPT & P2 ERP MODULES (IDEMPOTENT) =====
+        if (!await db.PriceChangeRequests.AnyAsync(x => x.OrgId == org))
+        {
+            var rpc1 = new PriceChangeRequest
+            {
+                OrgId = org, RequestNo = "RPC-2603-001", PriceListCode = "PL-DEALER-TIER1", ChannelCode = "DEALER_B2B",
+                EffectiveDate = now.AddDays(1), Reason = "Điều chỉnh bảng giá dầu nhớt & lọc bảo dưỡng Q2/2026",
+                Status = "Submitted", CreatedBy = "thukho.hn@vinacore.vn", CreatedAt = now.AddDays(-2)
+            };
+            db.PriceChangeRequests.Add(rpc1);
+            await db.SaveChangesAsync();
+            db.PriceChangeRequestLines.AddRange(
+                new PriceChangeRequestLine { OrgId = org, RequestId = rpc1.Id, PartSku = "PT-OIL-5W30", PartName = "Dầu động cơ tổng hợp 5W30 4L", OldPrice = 450_000m, NewPriceBeforeVat = 475_000m, VatRate = 10, NewPriceAfterVat = 522_500m, ChangePct = 5.56m },
+                new PriceChangeRequestLine { OrgId = org, RequestId = rpc1.Id, PartSku = "PT-FILTER-OIL", PartName = "Lọc dầu động cơ chính hãng", OldPrice = 125_000m, NewPriceBeforeVat = 135_000m, VatRate = 8, NewPriceAfterVat = 145_800m, ChangePct = 8.00m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.PriceQuoteRequests.AnyAsync(x => x.OrgId == org))
+        {
+            var rpp1 = new PriceQuoteRequest
+            {
+                OrgId = org, RequestNo = "RPP-2603-001", DealerCode = "VN001", ChannelCode = "DEALER_B2B",
+                Purpose = "Báo giá đặc biệt lô bảo dưỡng định kỳ 40.000km cho đại lý 3S Hà Nội",
+                Status = "Level1Approved", CreatedBy = "thukho.hn@vinacore.vn",
+                Level1ApprovedBy = "sales.mgr@vinacore.vn", Level1ApprovedAt = now.AddHours(-6),
+                CreatedAt = now.AddDays(-1)
+            };
+            db.PriceQuoteRequests.Add(rpp1);
+            await db.SaveChangesAsync();
+            db.PriceQuoteRequestLines.AddRange(
+                new PriceQuoteRequestLine { OrgId = org, RequestId = rpp1.Id, PartSku = "PT-BRAKE-PAD", PartName = "Bộ má phanh đĩa trước (Accent/Creta)", Qty = 20, CostPrice = 640_000m, ProposedPrice = 810_000m, ApprovedPrice = 820_000m, MarginPct = 21.95m },
+                new PriceQuoteRequestLine { OrgId = org, RequestId = rpp1.Id, PartSku = "PT-OIL-5W30", PartName = "Dầu động cơ tổng hợp 5W30 4L", Qty = 40, CostPrice = 340_000m, ProposedPrice = 420_000m, ApprovedPrice = 425_000m, MarginPct = 20.00m },
+                new PriceQuoteRequestLine { OrgId = org, RequestId = rpp1.Id, PartSku = "PT-CABIN-FILT", PartName = "Lọc gió điều hòa than hoạt tính", Qty = 30, CostPrice = 210_000m, ProposedPrice = 290_000m, ApprovedPrice = 295_000m, MarginPct = 28.81m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.StockOutOrders.AnyAsync(x => x.OrgId == org))
+        {
+            var soo1 = new StockOutOrder
+            {
+                OrgId = org, OrderNo = "SOO-2603-001", OrderTypeCode = "XK-BAN", WarehouseCode = "KHO-PT01",
+                RefDocNo = "PO26030101", ReceiverName = "Đại lý 3S Hà Nội Auto Center (VN001)",
+                Status = "Approved", TotalCost = 4_250_000m, Note = "Xuất bán sỉ theo đơn đại lý VN001",
+                CreatedBy = "thukho.hn@vinacore.vn", ApprovedBy = "ketoantruong@vinacore.vn",
+                CreatedAt = now.AddDays(-1), ApprovedAt = now.AddHours(-4)
+            };
+            db.StockOutOrders.Add(soo1);
+            await db.SaveChangesAsync();
+            db.StockOutOrderLines.AddRange(
+                new StockOutOrderLine { OrgId = org, StockOutOrderId = soo1.Id, PartSku = "PT-OIL-5W30", PartName = "Dầu động cơ tổng hợp 5W30 4L", BinCode = "A1-01", RequestedQty = 10, IssuedQty = 0, UnitCost = 340_000m, LineTotal = 3_400_000m },
+                new StockOutOrderLine { OrgId = org, StockOutOrderId = soo1.Id, PartSku = "PT-FILTER-OIL", PartName = "Lọc dầu động cơ chính hãng", BinCode = "A1-05", RequestedQty = 10, IssuedQty = 0, UnitCost = 85_000m, LineTotal = 850_000m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ShippingNotes.AnyAsync(x => x.OrgId == org))
+        {
+            var shp1 = new ShippingNote
+            {
+                OrgId = org, NoteNo = "SHP-2603-001", RefType = "B2B_ORDER", RefDocNo = "PO26030101",
+                WarehouseCode = "KHO-PT01", ShipMethodCode = "GHN", CarrierName = "Giao Hàng Nhanh B2B",
+                TrackingNo = "TRK-SHP-2603-001", DriverName = "Nguyễn Văn Tùng", VehiclePlate = "29C-884.12",
+                DestinationAddress = "Số 128 Phạm Văn Đồng, Bắc Từ Liêm, Hà Nội",
+                FreightFee = 120_000m, CodAmount = 0m, PackageCount = 3, TotalWeightKg = 24.5m,
+                Status = "InTransit", DispatchedAt = now.AddHours(-5), CreatedBy = "thukho.hn@vinacore.vn", CreatedAt = now.AddDays(-1)
+            };
+            db.ShippingNotes.Add(shp1);
+            await db.SaveChangesAsync();
+            db.ShippingNoteLines.AddRange(
+                new ShippingNoteLine { OrgId = org, ShippingNoteId = shp1.Id, PartSku = "PT-OIL-5W30", PartName = "Dầu động cơ tổng hợp 5W30 4L", Qty = 10, WeightKg = 19.5m },
+                new ShippingNoteLine { OrgId = org, ShippingNoteId = shp1.Id, PartSku = "PT-FILTER-OIL", PartName = "Lọc dầu động cơ chính hãng", Qty = 10, WeightKg = 5.0m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.PurchaseInvoiceDocuments.AnyAsync(x => x.OrgId == org))
+        {
+            var pinv1 = new PurchaseInvoiceDocument
+            {
+                OrgId = org, DocNo = "PINV-2603-001", SupplierInvoiceNo = "0008812", SupplierInvoiceSerial = "1C26TSH",
+                InvoiceDate = now.AddDays(-1), DueDate = now.AddDays(44),
+                SupplierCode = "NCC-SHELL", SupplierName = "Shell Lubricants Distribution VN",
+                PoNo = "PO-NCC-260303", GrnNo = "GRN-260301",
+                Subtotal = 36_800_000m, VatAmount = 3_680_000m, GrandTotal = 40_480_000m, VarianceAmount = 0m,
+                MatchStatus = "Matched", Status = "Verified", CreatedBy = "thukho.hn@vinacore.vn", CreatedAt = now.AddDays(-1)
+            };
+            db.PurchaseInvoiceDocuments.Add(pinv1);
+            await db.SaveChangesAsync();
+            db.PurchaseInvoiceDocumentLines.AddRange(
+                new PurchaseInvoiceDocumentLine { OrgId = org, PurchaseInvoiceId = pinv1.Id, PartSku = "PT-OIL-5W30", PartName = "Dầu động cơ tổng hợp 5W30 4L", PoQty = 80, GrnAcceptedQty = 80, InvoiceQty = 80, PoUnitCost = 340_000m, InvoiceUnitCost = 340_000m, VatRate = 10, LineSubtotal = 27_200_000m, LineVat = 2_720_000m, LineTotal = 29_920_000m, IsMatched = true },
+                new PurchaseInvoiceDocumentLine { OrgId = org, PurchaseInvoiceId = pinv1.Id, PartSku = "PT-COOLANT-4L", PartName = "Nước làm mát động cơ LLC-2 4L", PoQty = 40, GrnAcceptedQty = 40, InvoiceQty = 40, PoUnitCost = 240_000m, InvoiceUnitCost = 240_000m, VatRate = 10, LineSubtotal = 9_600_000m, LineVat = 960_000m, LineTotal = 10_560_000m, IsMatched = true }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.PartsQuotations.AnyAsync(x => x.OrgId == org))
+        {
+            var qte1 = new PartsQuotation
+            {
+                OrgId = org, QuoteNo = "QTE-2603-001", DealerCode = "VN002", OrderType = "VOR",
+                PriceListCode = "PL-DEALER-TIER1", Subtotal = 9_800_000m, DiscountTotal = 1_176_000m, GrandTotal = 8_624_000m,
+                ValidUntil = now.AddDays(14), Status = "Sent", CreatedBy = "sales.mgr@vinacore.vn", CreatedAt = now.AddDays(-1)
+            };
+            db.PartsQuotations.Add(qte1);
+            await db.SaveChangesAsync();
+            db.PartsQuotationLines.AddRange(
+                new PartsQuotationLine { OrgId = org, QuotationId = qte1.Id, Sku = "PT-OIL-5W30", OriginalSku = "PT-OIL-5W30", PartName = "Dầu động cơ tổng hợp 5W30 4L", Qty = 12, ListPrice = 450_000m, DiscountPct = 12m, NetPrice = 396_000m, LineTotal = 4_752_000m },
+                new PartsQuotationLine { OrgId = org, QuotationId = qte1.Id, Sku = "PT-BRAKE-PAD", OriginalSku = "PT-BRAKE-PAD", PartName = "Bộ má phanh đĩa trước (Accent/Creta)", Qty = 5, ListPrice = 890_000m, DiscountPct = 12m, NetPrice = 783_200m, LineTotal = 3_916_000m }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.SalesInvoices.AnyAsync(x => x.OrgId == org))
+        {
+            db.SalesInvoices.AddRange(
+                new SalesInvoice
+                {
+                    OrgId = org, InvoiceNo = "SINV-2603-001", OrderNo = "PO26030101", DealerCode = "VN001",
+                    Subtotal = 5_750_000m, VatAmount = 550_000m, TotalAmount = 6_300_000m, PaidAmount = 3_000_000m,
+                    CreditApplied = 0m, IssuedAt = now.AddDays(-4), DueDate = now.AddDays(26), Status = "Partial",
+                    TaxAuthorityCode = "M1-26-C26TPT-88A91B4C2011", CertSerial = "540108123499002026A1"
+                },
+                new SalesInvoice
+                {
+                    OrgId = org, InvoiceNo = "SINV-2603-002", OrderNo = "PO26030104", DealerCode = "VN001",
+                    Subtotal = 7_680_000m, VatAmount = 614_400m, TotalAmount = 8_294_400m, PaidAmount = 0m,
+                    CreditApplied = 640_000m, IssuedAt = now.AddDays(-6), DueDate = now.AddDays(24), Status = "Unpaid",
+                    TaxAuthorityCode = "M1-26-C26TPT-92F41C1188A2", CertSerial = "540108123499002026A1"
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.ImportShipments.AnyAsync(x => x.TenantId == org))
+        {
+            var supMobis = await db.Suppliers.AsNoTracking().FirstOrDefaultAsync(s => s.OrgId == org && s.Code == "NCC-MOBIS");
+            var po1 = await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == org && p.PoNo == "PO-NCC-260301");
+            var pBrake = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == org && p.Sku == "PT-BRAKE-PAD");
+            var pAir = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == org && p.Sku == "PT-AIR-FILT");
+            if (supMobis is not null && pBrake is not null && pAir is not null)
+            {
+                var sh = new ImportShipment
+                {
+                    TenantId = org, ShipmentCode = "ASN-2603-001", SupplierId = supMobis.Id, PurchaseOrderId = po1?.Id,
+                    ContainerNo = "MSCU-4455981", BillOfLadingNo = "BL-KR-2603-018", VesselOrFlight = "MV HYUNDAI BUSAN",
+                    EtaDate = now.ToUniversalTime().AddDays(4), Status = "InTransit",
+                    TotalFobValue = 26_400_000m, FreightCost = 3_200_000m, InsuranceCost = 450_000m,
+                    ImportDutyCost = 2_100_000m, PortHandlingCost = 850_000m, TotalLandedCost = 33_000_000m,
+                    LandedCostAllocated = false, Notes = "Busan (Hàn Quốc) -> Cảng Hải Phòng", CreatedBy = "thukho.hn@vinacore.vn",
+                    CreatedAt = now.ToUniversalTime().AddDays(-3)
+                };
+                db.ImportShipments.Add(sh);
+                await db.SaveChangesAsync();
+                db.ImportShipmentLines.AddRange(
+                    new ImportShipmentLine { TenantId = org, ShipmentId = sh.Id, PartId = pBrake.Id, PartCode = pBrake.Sku, PartName = pBrake.Name, ExpectedQty = 30, ReceivedQty = 0, UnitFobPrice = 640_000m, AllocatedLandedUnitCost = 640_000m, BoxOrPalletNo = "PAL-01" },
+                    new ImportShipmentLine { TenantId = org, ShipmentId = sh.Id, PartId = pAir.Id, PartCode = pAir.Sku, PartName = pAir.Name, ExpectedQty = 40, ReceivedQty = 0, UnitFobPrice = 180_000m, AllocatedLandedUnitCost = 180_000m, BoxOrPalletNo = "PAL-02" }
+                );
+                await db.SaveChangesAsync();
+            }
+        }
+
+        if (!await db.PartRecallCampaigns.AnyAsync(x => x.TenantId == org))
+        {
+            var pBrake = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == org && p.Sku == "PT-BRAKE-PAD");
+            if (pBrake is not null)
+            {
+                db.PartRecallCampaigns.Add(new PartRecallCampaign
+                {
+                    TenantId = org, RecallCode = "RCL-2603-001",
+                    Title = "Chiến dịch kiểm tra & thu hồi má phanh đĩa trước lô LOT-MB26*",
+                    PartId = pBrake.Id, PartCode = pBrake.Sku, AffectedLotPattern = "LOT-MB26*",
+                    Severity = "Cao", IssuedDate = now.ToUniversalTime().AddDays(-2), Status = "Active",
+                    AffectedQty = 12, QuarantinedQty = 0, Notes = "Thông báo kỹ thuật từ nhà máy Mobis yêu cầu cách ly lô kiểm định độ dày bố phanh."
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+
+        if (!await db.IssuedEInvoices.AnyAsync(x => x.TenantId == org))
+        {
+            var sinv1 = await db.SalesInvoices.AsNoTracking().FirstOrDefaultAsync(s => s.OrgId == org && s.InvoiceNo == "SINV-2603-001");
+            var ord1 = await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.OrgId == org && o.OrderNo == "PO26030101");
+            var cert = await db.OrgDigitalCerts.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == org && c.IsDefault);
+            var cfg = await db.EInvoiceSysConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == org);
+            var sampleXml = $"""
+                <?xml version="1.0" encoding="utf-8"?>
+                <HDon>
+                  <DLHDon Id="HDon-EINV-2603-001">
+                    <TTChung>
+                      <PBan>2.1.0</PBan>
+                      <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
+                      <KHMSHDon>1</KHMSHDon>
+                      <KHHDon>C26TPT</KHHDon>
+                      <SHDon>EINV-2603-001</SHDon>
+                      <NLap>{now:yyyy-MM-dd}</NLap>
+                      <DVTTe>VND</DVTTe>
+                      <TGia>1</TGia>
+                    </TTChung>
+                    <NDHDon>
+                      <NBan>
+                        <Ten>Công ty Phân phối Phụ tùng Chính hãng VinaCore</Ten>
+                        <MST>0108123499</MST>
+                        <DChi>KCN Bắc Thăng Long, Đông Anh, Hà Nội</DChi>
+                      </NBan>
+                      <NMua>
+                        <MKHang>VN001</MKHang>
+                        <Ten>Đại lý 3S Hà Nội Auto Center</Ten>
+                        <MST>0101234501</MST>
+                        <DChi>Phạm Văn Đồng, Hà Nội</DChi>
+                      </NMua>
+                      <DSHHDVu>
+                        <HHDVu>
+                          <TChat>1</TChat>
+                          <STT>1</STT>
+                          <MHHDVu>PT-OIL-5W30</MHHDVu>
+                          <THHDVu>Dầu động cơ tổng hợp 5W30 4L</THHDVu>
+                          <DVTinh>Chai</DVTinh>
+                          <SLuong>10</SLuong>
+                          <DGia>450000</DGia>
+                          <ThTien>4500000</ThTien>
+                          <TSuat>10%</TSuat>
+                        </HHDVu>
+                        <HHDVu>
+                          <TChat>1</TChat>
+                          <STT>2</STT>
+                          <MHHDVu>PT-FILTER-OIL</MHHDVu>
+                          <THHDVu>Lọc dầu động cơ chính hãng</THHDVu>
+                          <DVTinh>Cái</DVTinh>
+                          <SLuong>10</SLuong>
+                          <DGia>125000</DGia>
+                          <ThTien>1250000</ThTien>
+                          <TSuat>8%</TSuat>
+                        </HHDVu>
+                      </DSHHDVu>
+                      <TToan>
+                        <TgTCThue>5750000</TgTCThue>
+                        <TgTThue>550000</TgTThue>
+                        <TgTTTBSo>6300000</TgTTTBSo>
+                        <TgTTTBChu>Sáu triệu ba trăm nghìn đồng chẵn</TgTTTBChu>
+                      </TToan>
+                    </NDHDon>
+                  </DLHDon>
+                  <DSCKS>
+                    <NBan>
+                      <Signature Id="Sig-XAdES-BES">
+                        <SignedInfo>
+                          <DigestMethod>http://www.w3.org/2001/04/xmlenc#sha256</DigestMethod>
+                          <DigestValue>U2FtcGxlWElkRVNCSVNEaWdlc3RWYWx1ZTIwMjZNaW5pUGFydHM=</DigestValue>
+                          <SigningCertificate>
+                            <SerialNumber>540108123499002026A1</SerialNumber>
+                            <IssuerCA>VNPT-CA</IssuerCA>
+                          </SigningCertificate>
+                        </SignedInfo>
+                      </Signature>
+                    </NBan>
+                  </DSCKS>
+                </HDon>
+                """;
+            db.IssuedEInvoices.Add(new IssuedEInvoice
+            {
+                TenantId = org, InvoiceNo = "EINV-2603-001", InvoiceSeries = "C26TPT", FormNo = "1",
+                SalesInvoiceId = sinv1?.Id, B2BOrderId = ord1?.Id,
+                BuyerName = "Đại lý 3S Hà Nội Auto Center", BuyerTaxCode = "0101234501", BuyerAddress = "Phạm Văn Đồng, Hà Nội",
+                OrgCertId = cert?.Id, EInvoiceConfigId = cfg?.Id,
+                Subtotal = 5_750_000m, VatAmount = 550_000m, TotalAmount = 6_300_000m,
+                TaxAuthorityCode = "M1-26-C26TPT-88A91B4C2011", Status = "Accepted",
+                XmlPayload = sampleXml, SignedHashSha256 = "88A91B4C2011F3E2D4C5A6B709182736455463728190AABBCCDDEEFF00112233",
+                IssuedBy = "ketoantruong@vinacore.vn", IssuedAt = now.ToUniversalTime().AddDays(-4)
+            });
+            await db.SaveChangesAsync();
+        }
     }
 }

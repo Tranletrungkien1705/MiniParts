@@ -52,6 +52,11 @@ public static class PpptEndpoints
         // ===== 1. ReqChangePrdPrice (Đề nghị đổi giá bán) =====
         g.MapGet("/price-change-requests", async (IPpptService svc, string? status) =>
             Results.Ok(await svc.ListPriceChangeRequestsAsync(status)));
+        g.MapGet("/price-change-requests/{key}", async (string key, IPpptService svc) =>
+        {
+            var r = await svc.GetPriceChangeRequestAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy đề nghị đổi giá '{key}'." }) : Results.Ok(r);
+        });
         g.MapPost("/price-change-requests", async (CreatePriceChangeReqDto dto, IPpptService svc) =>
         {
             try { return Results.Ok(await svc.CreatePriceChangeRequestAsync(dto)); }
@@ -71,6 +76,11 @@ public static class PpptEndpoints
         // ===== 2. ReqPrdPrice (Đề nghị cung cấp giá - Duyệt 2 cấp) =====
         g.MapGet("/price-quote-requests", async (IPpptService svc, string? status) =>
             Results.Ok(await svc.ListPriceQuoteRequestsAsync(status)));
+        g.MapGet("/price-quote-requests/{key}", async (string key, IPpptService svc) =>
+        {
+            var r = await svc.GetPriceQuoteRequestAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy đề nghị cung cấp giá '{key}'." }) : Results.Ok(r);
+        });
         g.MapPost("/price-quote-requests", async (CreatePriceQuoteReqDto dto, IPpptService svc) =>
         {
             try { return Results.Ok(await svc.CreatePriceQuoteRequestAsync(dto)); }
@@ -162,6 +172,11 @@ public static class PpptEndpoints
         // ===== 6. Báo giá B2B (Quotation -> Order) =====
         g.MapGet("/quotations", async (IPpptService svc, string? status) =>
             Results.Ok(await svc.ListQuotationsAsync(status)));
+        g.MapGet("/quotations/{key}", async (string key, IPpptService svc) =>
+        {
+            var r = await svc.GetQuotationAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy báo giá bán '{key}'." }) : Results.Ok(r);
+        });
         g.MapPost("/quotations", async (CreateQuotationDto dto, IPpptService svc) =>
         {
             try { return Results.Ok(await svc.CreateQuotationAsync(dto)); }
@@ -176,6 +191,11 @@ public static class PpptEndpoints
         // ===== 7. Công nợ AR thật (SalesInvoices + Receipts + CreditNotes) =====
         g.MapGet("/sales-invoices", async (IPpptService svc, string? dealerCode, string? status) =>
             Results.Ok(await svc.ListSalesInvoicesAsync(dealerCode, status)));
+        g.MapGet("/sales-invoices/{key}", async (string key, IPpptService svc) =>
+        {
+            var r = await svc.GetSalesInvoiceAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy hóa đơn bán hàng '{key}'." }) : Results.Ok(r);
+        });
         g.MapPost("/dealer-receipts", async (RecordDealerReceiptDto dto, IPpptService svc) =>
         {
             try { return Results.Ok(await svc.RecordDealerPaymentAsync(dto)); }
@@ -258,6 +278,12 @@ public static class PpptEndpoints
         {
             var bytes = await exp.ExportShippingNoteSlipPdfAsync(noteNo, ct);
             return bytes is null ? Results.NotFound(new { noteNo }) : Results.File(bytes, "application/pdf", $"phieu-van-chuyen-{noteNo}.pdf");
+        }).RequireAuthorization();
+
+        app.MapGet("/api/v1/export/einvoices/{key}/slip.pdf", async (string key, IExportService exp, CancellationToken ct) =>
+        {
+            var bytes = await exp.ExportEInvoiceSlipPdfAsync(key, ct);
+            return bytes is null ? Results.NotFound(new { key }) : Results.File(bytes, "application/pdf", $"hoa-don-dien-tu-{key}.pdf");
         }).RequireAuthorization();
     }
 }

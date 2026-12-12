@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadTableExport, fmtDate, fmtMoney, viStatus } from '../api';
 import { StatusBadge, rd } from '../components/UiComponents';
 
@@ -36,10 +37,10 @@ function EmptyState({ text }) {
   return <div className="muted" style={{ padding: 20, textAlign: 'center' }}>{text}</div>;
 }
 
-function DataTable({ columns, rows, empty }) {
+function DataTable({ columns, rows, empty, onRowDoubleClick, noRowDetail = false }) {
   if (!rows || rows.length === 0) return empty || <EmptyState text="Chưa có dữ liệu." />;
   return (
-    <div className="table-wrap" style={{ overflowX: 'auto' }}>
+    <div className="table-wrap" style={{ overflowX: 'auto' }} data-no-row-detail={noRowDetail || onRowDoubleClick ? 'true' : undefined}>
       <table>
         <thead>
           <tr>
@@ -48,7 +49,20 @@ function DataTable({ columns, rows, empty }) {
         </thead>
         <tbody>
           {rows.map((r, idx) => (
-            <tr key={r.id || r.requestNo || r.orderNo || r.noteNo || r.docNo || r.quoteNo || r.invoiceNo || r.journalNo || r.tid || idx} {...rd(r)}>
+            <tr
+              key={r.id || r.requestNo || r.orderNo || r.noteNo || r.docNo || r.quoteNo || r.invoiceNo || r.journalNo || r.tid || idx}
+              {...(onRowDoubleClick
+                ? {
+                    className: 'clickable',
+                    style: { cursor: 'pointer' },
+                    title: 'Nhấp đúp để mở trang chi tiết chứng từ',
+                    onDoubleClick: (e) => {
+                      if (e.target.closest('button, a, input, select')) return;
+                      onRowDoubleClick(r);
+                    },
+                  }
+                : rd(r))}
+            >
               {columns.map((c) => <td key={c.key}>{c.render ? c.render(r) : (r[c.key] ?? '—')}</td>)}
             </tr>
           ))}
@@ -73,14 +87,14 @@ function openVoucherPdf(url, flash) {
 // 1. QUẢN TRỊ GIÁ BÁN & ĐỒNG BỘ BẢNG GIÁ TỰ ĐỘNG
 // =========================================================================
 export function PpptPricingWorkflowPage({ setSubbarActions, flash }) {
-  const [tab, setTab] = useState('change');
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') || 'change';
+  const setTab = (next) => setSearchParams({ tab: next }, { replace: true });
   const [changeReqs, setChangeReqs] = useState([]);
   const [quoteReqs, setQuoteReqs] = useState([]);
   const [jobRuns, setJobRuns] = useState([]);
   const [busy, setBusy] = useState(false);
-
-  const [changeForm, setChangeForm] = useState({ priceListCode: 'BG-DL-TIER1', channelCode: 'DEALER_B2B', reason: 'Cập nhật giá phụ tùng quý mới', sku: 'PT-OIL-5W30', newPrice: 360000, vatRate: 8 });
-  const [quoteForm, setQuoteForm] = useState({ dealerCode: 'VN001', channelCode: 'DEALER_B2B', purpose: 'Báo giá lô bảo dưỡng đại lý', sku: 'PT-BRAKE-PAD', qty: 10, proposedPrice: 820000 });
 
   const load = useCallback(async () => {
     try {
@@ -128,30 +142,6 @@ export function PpptPricingWorkflowPage({ setSubbarActions, flash }) {
     );
   }, [tab, changeReqs, quoteReqs, jobRuns, setSubbarActions]);
 
-  async function createChangeReq(e) {
-    e.preventDefault(); setBusy(true);
-    try {
-      await api.post('/api/v1/pppt/price-change-requests', {
-        priceListCode: changeForm.priceListCode, channelCode: changeForm.channelCode, reason: changeForm.reason,
-        lines: [{ partSku: changeForm.sku, newPriceBeforeVat: Number(changeForm.newPrice), vatRate: Number(changeForm.vatRate) }]
-      });
-      flash?.(true, 'Đã lập đề nghị đổi giá bán.');
-      await load();
-    } catch (err) { flash?.(false, err.message); } finally { setBusy(false); }
-  }
-
-  async function createQuoteReq(e) {
-    e.preventDefault(); setBusy(true);
-    try {
-      await api.post('/api/v1/pppt/price-quote-requests', {
-        dealerCode: quoteForm.dealerCode, channelCode: quoteForm.channelCode, purpose: quoteForm.purpose,
-        lines: [{ partSku: quoteForm.sku, qty: Number(quoteForm.qty), proposedPrice: Number(quoteForm.proposedPrice) }]
-      });
-      flash?.(true, 'Đã lập đề nghị cung cấp giá 2 cấp.');
-      await load();
-    } catch (err) { flash?.(false, err.message); } finally { setBusy(false); }
-  }
-
   async function runPriceSyncJob() {
     setBusy(true);
     try {
@@ -175,26 +165,29 @@ export function PpptPricingWorkflowPage({ setSubbarActions, flash }) {
 
       {tab === 'change' && (
         <div className="card">
-          <h3>Lập đề nghị đổi giá bán</h3>
-          <form onSubmit={createChangeReq} className="form-grid" style={{ marginBottom: 14 }}>
-            <input placeholder="Mã bảng giá" value={changeForm.priceListCode} onChange={e => setChangeForm(f => ({ ...f, priceListCode: e.target.value }))} />
-            <input placeholder="Mã phụ tùng" value={changeForm.sku} onChange={e => setChangeForm(f => ({ ...f, sku: e.target.value }))} />
-            <input type="number" placeholder="Giá trước thuế GTGT" value={changeForm.newPrice} onChange={e => setChangeForm(f => ({ ...f, newPrice: e.target.value }))} />
-            <input placeholder="Lý do đổi giá" value={changeForm.reason} onChange={e => setChangeForm(f => ({ ...f, reason: e.target.value }))} />
-            <button type="submit" className="btn" disabled={busy}>+ Lập đề nghị</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Đề nghị đổi giá bán phụ tùng</h3>
+              <div className="muted">Bấm vào mã đề nghị, nút Xem chi tiết hoặc nhấp đúp dòng để mở không gian chi tiết chứng từ đa dòng.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/pppt/price-changes/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/pppt/price-changes/${encodeURIComponent(r.requestNo)}`)}
             columns={[
-              { key: 'requestNo', label: 'Số đề nghị' },
+              { key: 'requestNo', label: 'Số đề nghị', render: r => <Link to={`/pppt/price-changes/${encodeURIComponent(r.requestNo)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.requestNo}</Link> },
               { key: 'priceListCode', label: 'Bảng giá' },
+              { key: 'lineCount', label: 'Số dòng SKU', render: r => r.lineCount ?? r.lines?.length ?? 0 },
               { key: 'reason', label: 'Lý do' },
               { key: 'status', label: 'Trạng thái', render: r => <Badge text={r.status} /> },
               { key: 'createdBy', label: 'Người lập' },
               { key: 'approvedBy', label: 'Người duyệt', render: r => r.approvedBy || '—' },
               { key: 'act', label: 'Thao tác', render: r => (
                 <div className="row" style={{ gap: 6 }}>
-                  {r.status === 'Draft' && <button className="btn xs ghost" onClick={async () => { try { await api.post(`/api/v1/pppt/price-change-requests/${r.requestNo}/submit`, {}); flash?.(true, 'Đã gửi duyệt đề nghị đổi giá.'); load(); } catch (e) { flash?.(false, e.message); } }}>Gửi duyệt</button>}
-                  {(r.status === 'Draft' || r.status === 'Submitted') && <button className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/price-change-requests/${r.requestNo}/approve`, { approve: true }); flash?.(true, 'Đã duyệt và cập nhật giá bán.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt & áp giá</button>}
+                  <button type="button" className="btn xs ghost" onClick={() => navigate(`/pppt/price-changes/${encodeURIComponent(r.requestNo)}`)}>Xem chi tiết</button>
+                  {r.status === 'Draft' && <button type="button" className="btn xs ghost" onClick={async () => { try { await api.post(`/api/v1/pppt/price-change-requests/${r.requestNo}/submit`, {}); flash?.(true, 'Đã gửi duyệt đề nghị đổi giá.'); load(); } catch (e) { flash?.(false, e.message); } }}>Gửi duyệt</button>}
+                  {(r.status === 'Draft' || r.status === 'Submitted') && <button type="button" className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/price-change-requests/${r.requestNo}/approve`, { approve: true }); flash?.(true, 'Đã duyệt và cập nhật giá bán.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt & áp giá</button>}
                 </div>
               ) }
             ]}
@@ -206,27 +199,29 @@ export function PpptPricingWorkflowPage({ setSubbarActions, flash }) {
 
       {tab === 'quote' && (
         <div className="card">
-          <h3>Lập đề nghị cung cấp giá — Duyệt 2 cấp</h3>
-          <form onSubmit={createQuoteReq} className="form-grid" style={{ marginBottom: 14 }}>
-            <input placeholder="Mã đại lý" value={quoteForm.dealerCode} onChange={e => setQuoteForm(f => ({ ...f, dealerCode: e.target.value }))} />
-            <input placeholder="Mã phụ tùng" value={quoteForm.sku} onChange={e => setQuoteForm(f => ({ ...f, sku: e.target.value }))} />
-            <input type="number" placeholder="Số lượng" value={quoteForm.qty} onChange={e => setQuoteForm(f => ({ ...f, qty: e.target.value }))} />
-            <input type="number" placeholder="Giá đề xuất" value={quoteForm.proposedPrice} onChange={e => setQuoteForm(f => ({ ...f, proposedPrice: e.target.value }))} />
-            <input placeholder="Mục đích" value={quoteForm.purpose} onChange={e => setQuoteForm(f => ({ ...f, purpose: e.target.value }))} />
-            <button type="submit" className="btn" disabled={busy}>+ Lập yêu cầu giá</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Đề nghị cung cấp giá — Duyệt 2 cấp (L1/L2)</h3>
+              <div className="muted">Mỗi đề nghị hỗ trợ nhiều phụ tùng kèm tính toán biên lợi nhuận và kiểm soát Maker ≠ L1 ≠ L2.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/pppt/price-quotes/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/pppt/price-quotes/${encodeURIComponent(r.requestNo)}`)}
             columns={[
-              { key: 'requestNo', label: 'Số yêu cầu' },
+              { key: 'requestNo', label: 'Số yêu cầu', render: r => <Link to={`/pppt/price-quotes/${encodeURIComponent(r.requestNo)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.requestNo}</Link> },
               { key: 'dealerCode', label: 'Đại lý' },
+              { key: 'lines', label: 'Số dòng SKU', render: r => r.lines?.length ?? 0 },
               { key: 'purpose', label: 'Mục đích' },
               { key: 'status', label: 'Trạng thái', render: r => <Badge text={r.status} /> },
               { key: 'level1ApprovedBy', label: 'Duyệt cấp 1', render: r => r.level1ApprovedBy || '—' },
               { key: 'level2ApprovedBy', label: 'Duyệt cấp 2', render: r => r.level2ApprovedBy || '—' },
               { key: 'act', label: 'Thao tác', render: r => (
                 <div className="row" style={{ gap: 6 }}>
-                  {(r.status === 'Draft' || r.status === 'Submitted') && <button className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/price-quote-requests/${r.requestNo}/approve-l1`, { approve: true }); flash?.(true, 'Đã duyệt cấp 1.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt cấp 1</button>}
-                  {r.status === 'Level1Approved' && <button className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/price-quote-requests/${r.requestNo}/approve-l2`, { approve: true }); flash?.(true, 'Đã duyệt cấp 2 và ban hành giá.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt cấp 2</button>}
+                  <button type="button" className="btn xs ghost" onClick={() => navigate(`/pppt/price-quotes/${encodeURIComponent(r.requestNo)}`)}>Xem chi tiết</button>
+                  {(r.status === 'Draft' || r.status === 'Submitted') && <button type="button" className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/price-quote-requests/${r.requestNo}/approve-l1`, { approve: true }); flash?.(true, 'Đã duyệt cấp 1.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt cấp 1</button>}
+                  {r.status === 'Level1Approved' && <button type="button" className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/price-quote-requests/${r.requestNo}/approve-l2`, { approve: true }); flash?.(true, 'Đã duyệt cấp 2 và ban hành giá.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt cấp 2</button>}
                 </div>
               ) }
             ]}
@@ -268,12 +263,13 @@ export function PpptPricingWorkflowPage({ setSubbarActions, flash }) {
 // 2. KHO & VẬN CHUYỂN: Yêu cầu xuất kho · Phiếu vận chuyển · Khiếu nại thừa/thiếu/hư hỏng
 // =========================================================================
 export function PpptWarehouseShippingPage({ setSubbarActions, flash }) {
-  const [tab, setTab] = useState('stockout');
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') || 'stockout';
+  const setTab = (next) => setSearchParams({ tab: next }, { replace: true });
   const [stockOuts, setStockOuts] = useState([]);
   const [shipNotes, setShipNotes] = useState([]);
   const [osds, setOsds] = useState([]);
-  const [soForm, setSoForm] = useState({ orderTypeCode: 'XK-BAN', warehouseCode: 'KHO-PT01', receiverName: 'Đại lý Hyundai Giải Phóng', sku: 'PT-OIL-5W30', qty: 2 });
-  const [shForm, setShForm] = useState({ refType: 'B2B_ORDER', refDocNo: 'SO-2026-001', warehouseCode: 'KHO-PT01', shipMethodCode: 'GHN', destinationAddress: '123 Giải Phóng, Hà Nội', freightFee: 85000 });
 
   const load = useCallback(async () => {
     try {
@@ -321,7 +317,7 @@ export function PpptWarehouseShippingPage({ setSubbarActions, flash }) {
     <div>
       <PageHeader
         title="Yêu cầu xuất kho · Phiếu vận chuyển · Khiếu nại thừa/thiếu/hư hỏng"
-        subtitle="Lập lệnh xuất kho · Theo dõi vận chuyển & xác nhận đã giao hàng · Xử lý khiếu nại thừa/thiếu/hư hỏng"
+        subtitle="Lập lệnh xuất kho đa dòng · Theo dõi vận chuyển & xác nhận đã giao hàng (POD) · Xử lý khiếu nại thừa/thiếu/hư hỏng"
       />
       <Tabs value={tab} onChange={setTab} items={[
         { value: 'stockout', label: `Yêu cầu xuất kho (${stockOuts.length})` },
@@ -331,33 +327,18 @@ export function PpptWarehouseShippingPage({ setSubbarActions, flash }) {
 
       {tab === 'stockout' && (
         <div className="card">
-          <h3>Tạo yêu cầu xuất kho</h3>
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={async e => {
-            e.preventDefault();
-            try {
-              await api.post('/api/v1/pppt/stock-out-orders', {
-                orderTypeCode: soForm.orderTypeCode, warehouseCode: soForm.warehouseCode, receiverName: soForm.receiverName,
-                lines: [{ partSku: soForm.sku, requestedQty: Number(soForm.qty) }]
-              });
-              flash?.(true, 'Đã tạo yêu cầu xuất kho.'); load();
-            } catch (err) { flash?.(false, err.message); }
-          }}>
-            <select value={soForm.orderTypeCode} onChange={e => setSoForm(f => ({ ...f, orderTypeCode: e.target.value }))}>
-              <option value="XK-BAN">XK-BAN · Xuất bán sỉ đại lý</option>
-              <option value="XK-XUONG">XK-XUONG · Xuất phiếu sửa chữa xưởng</option>
-              <option value="XK-BH">XK-BH · Xuất bảo hành</option>
-              <option value="XK-NOIBO">XK-NOIBO · Xuất nội bộ</option>
-              <option value="XK-HUY">XK-HUY · Xuất hủy / thanh lý</option>
-            </select>
-            <input placeholder="Mã kho" value={soForm.warehouseCode} onChange={e => setSoForm(f => ({ ...f, warehouseCode: e.target.value }))} />
-            <input placeholder="Người nhận" value={soForm.receiverName} onChange={e => setSoForm(f => ({ ...f, receiverName: e.target.value }))} />
-            <input placeholder="Mã phụ tùng" value={soForm.sku} onChange={e => setSoForm(f => ({ ...f, sku: e.target.value }))} />
-            <input type="number" placeholder="Số lượng" value={soForm.qty} onChange={e => setSoForm(f => ({ ...f, qty: e.target.value }))} />
-            <button type="submit" className="btn">+ Lập phiếu xuất kho</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Lệnh yêu cầu xuất kho</h3>
+              <div className="muted">Nhấp đúp dòng hoặc chọn Xem chi tiết để xem đầy đủ dòng phụ tùng, thẻ kho & bút toán sổ cái.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/pppt/stock-out/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/pppt/stock-out/${encodeURIComponent(r.orderNo)}`)}
             columns={[
-              { key: 'orderNo', label: 'Số phiếu' },
+              { key: 'orderNo', label: 'Số phiếu', render: r => <Link to={`/pppt/stock-out/${encodeURIComponent(r.orderNo)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.orderNo}</Link> },
               { key: 'orderTypeCode', label: 'Loại xuất kho' },
               { key: 'warehouseCode', label: 'Kho' },
               { key: 'receiverName', label: 'Người nhận' },
@@ -365,9 +346,10 @@ export function PpptWarehouseShippingPage({ setSubbarActions, flash }) {
               { key: 'status', label: 'Trạng thái', render: r => <Badge text={r.status} /> },
               { key: 'act', label: 'Thao tác', render: r => (
                 <div className="row" style={{ gap: 6 }}>
-                  {r.status === 'Draft' && <button className="btn xs ghost" onClick={async () => { try { await api.post(`/api/v1/pppt/stock-out-orders/${r.orderNo}/approve`, {}); flash?.(true, 'Đã duyệt phiếu xuất kho.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt</button>}
-                  {r.status === 'Approved' && <button className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/stock-out-orders/${r.orderNo}/issue`, {}); flash?.(true, 'Đã xuất kho và hạch toán sổ cái.'); load(); } catch (e) { flash?.(false, e.message); } }}>Xuất kho</button>}
-                  <button className="btn xs ghost" onClick={() => openVoucherPdf(`/api/v1/export/stock-out-orders/${r.orderNo}/slip.pdf`, flash)}>In PDF</button>
+                  <button type="button" className="btn xs ghost" onClick={() => navigate(`/pppt/stock-out/${encodeURIComponent(r.orderNo)}`)}>Xem chi tiết</button>
+                  {r.status === 'Draft' && <button type="button" className="btn xs ghost" onClick={async () => { try { await api.post(`/api/v1/pppt/stock-out-orders/${r.orderNo}/approve`, {}); flash?.(true, 'Đã duyệt phiếu xuất kho.'); load(); } catch (e) { flash?.(false, e.message); } }}>Duyệt</button>}
+                  {r.status === 'Approved' && <button type="button" className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/stock-out-orders/${r.orderNo}/issue`, {}); flash?.(true, 'Đã xuất kho và hạch toán sổ cái.'); load(); } catch (e) { flash?.(false, e.message); } }}>Xuất kho</button>}
+                  <button type="button" className="btn xs ghost" onClick={() => openVoucherPdf(`/api/v1/export/stock-out-orders/${r.orderNo}/slip.pdf`, flash)}>In PDF</button>
                 </div>
               ) }
             ]}
@@ -379,26 +361,18 @@ export function PpptWarehouseShippingPage({ setSubbarActions, flash }) {
 
       {tab === 'shipping' && (
         <div className="card">
-          <h3>Lập phiếu vận chuyển & Xác nhận đã giao hàng</h3>
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={async e => {
-            e.preventDefault();
-            try {
-              await api.post('/api/v1/pppt/shipping-notes', {
-                refType: shForm.refType, refDocNo: shForm.refDocNo, warehouseCode: shForm.warehouseCode,
-                shipMethodCode: shForm.shipMethodCode, destinationAddress: shForm.destinationAddress, freightFee: Number(shForm.freightFee)
-              });
-              flash?.(true, 'Đã lập phiếu vận chuyển.'); load();
-            } catch (err) { flash?.(false, err.message); }
-          }}>
-            <input placeholder="Số chứng từ gốc" value={shForm.refDocNo} onChange={e => setShForm(f => ({ ...f, refDocNo: e.target.value }))} />
-            <input placeholder="Mã đơn vị vận chuyển (VD: GHN)" value={shForm.shipMethodCode} onChange={e => setShForm(f => ({ ...f, shipMethodCode: e.target.value }))} />
-            <input placeholder="Địa chỉ giao hàng" value={shForm.destinationAddress} onChange={e => setShForm(f => ({ ...f, destinationAddress: e.target.value }))} />
-            <input type="number" placeholder="Cước vận chuyển" value={shForm.freightFee} onChange={e => setShForm(f => ({ ...f, freightFee: e.target.value }))} />
-            <button type="submit" className="btn">+ Lập phiếu vận chuyển</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Phiếu vận chuyển & Xác nhận giao hàng (POD)</h3>
+              <div className="muted">Theo dõi mã vận đơn, tài xế, biển số xe, danh mục kiện hàng và chữ ký xác nhận POD.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/pppt/shipping-notes/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/pppt/shipping-notes/${encodeURIComponent(r.noteNo)}`)}
             columns={[
-              { key: 'noteNo', label: 'Số phiếu vận chuyển' },
+              { key: 'noteNo', label: 'Số phiếu vận chuyển', render: r => <Link to={`/pppt/shipping-notes/${encodeURIComponent(r.noteNo)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.noteNo}</Link> },
               { key: 'refDocNo', label: 'Chứng từ gốc' },
               { key: 'carrierName', label: 'Đơn vị vận chuyển' },
               { key: 'trackingNo', label: 'Mã vận đơn' },
@@ -406,9 +380,10 @@ export function PpptWarehouseShippingPage({ setSubbarActions, flash }) {
               { key: 'podSignedBy', label: 'Xác nhận đã giao hàng', render: r => r.podSignedBy || '—' },
               { key: 'act', label: 'Thao tác', render: r => (
                 <div className="row" style={{ gap: 6 }}>
-                  {r.status === 'Created' && <button className="btn xs ghost" onClick={async () => { try { await api.post(`/api/v1/pppt/shipping-notes/${r.noteNo}/dispatch`, {}); flash?.(true, 'Đã bàn giao cho đơn vị vận chuyển.'); load(); } catch (e) { flash?.(false, e.message); } }}>Giao vận chuyển</button>}
-                  {r.status !== 'Delivered' && <button className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/shipping-notes/${r.noteNo}/deliver`, { podSignedBy: 'Đại diện nhận hàng' }); flash?.(true, 'Đã xác nhận giao hàng thành công.'); load(); } catch (e) { flash?.(false, e.message); } }}>Xác nhận đã giao</button>}
-                  <button className="btn xs ghost" onClick={() => openVoucherPdf(`/api/v1/export/shipping-notes/${r.noteNo}/slip.pdf`, flash)}>In PDF</button>
+                  <button type="button" className="btn xs ghost" onClick={() => navigate(`/pppt/shipping-notes/${encodeURIComponent(r.noteNo)}`)}>Xem chi tiết</button>
+                  {r.status === 'Created' && <button type="button" className="btn xs ghost" onClick={async () => { try { await api.post(`/api/v1/pppt/shipping-notes/${r.noteNo}/dispatch`, {}); flash?.(true, 'Đã bàn giao cho đơn vị vận chuyển.'); load(); } catch (e) { flash?.(false, e.message); } }}>Giao vận chuyển</button>}
+                  {r.status !== 'Delivered' && <button type="button" className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/shipping-notes/${r.noteNo}/deliver`, { podSignedBy: 'Đại diện nhận hàng' }); flash?.(true, 'Đã xác nhận giao hàng thành công.'); load(); } catch (e) { flash?.(false, e.message); } }}>Xác nhận đã giao</button>}
+                  <button type="button" className="btn xs ghost" onClick={() => openVoucherPdf(`/api/v1/export/shipping-notes/${r.noteNo}/slip.pdf`, flash)}>In PDF</button>
                 </div>
               ) }
             ]}
@@ -445,8 +420,8 @@ export function PpptWarehouseShippingPage({ setSubbarActions, flash }) {
 // 3. CHỨNG TỪ HÓA ĐƠN MUA HÀNG (Đối khớp 3 bên + Công nợ phải trả nhà cung cấp)
 // =========================================================================
 export function PpptPurchaseInvoicePage({ setSubbarActions, flash }) {
+  const navigate = useNavigate();
   const [docs, setDocs] = useState([]);
-  const [form, setForm] = useState({ supplierInvoiceNo: '0001829', supplierInvoiceSerial: '1C26TAA', poNo: '', grnNo: '', sku: 'PT-OIL-5W30', qty: 5, unitCost: 220000 });
 
   const load = useCallback(async () => {
     try { const r = await api.get('/api/v1/pppt/purchase-invoices'); setDocs(r.items || []); }
@@ -470,35 +445,30 @@ export function PpptPurchaseInvoicePage({ setSubbarActions, flash }) {
         subtitle="Đối khớp 3 bên theo dòng: Đơn mua hàng ↔ Phiếu nhập kho ↔ Hóa đơn nhà cung cấp · Tự động chặn ghi sổ công nợ phải trả khi lệch số liệu"
       />
       <div className="card">
-        <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={async e => {
-          e.preventDefault();
-          try {
-            await api.post('/api/v1/pppt/purchase-invoices', {
-              supplierInvoiceNo: form.supplierInvoiceNo, supplierInvoiceSerial: form.supplierInvoiceSerial,
-              poNo: form.poNo, grnNo: form.grnNo,
-              lines: [{ partSku: form.sku, invoiceQty: Number(form.qty), invoiceUnitCost: Number(form.unitCost), vatRate: 8 }]
-            });
-            flash?.(true, 'Đã tạo chứng từ hóa đơn mua và chạy đối khớp 3 bên.'); load();
-          } catch (err) { flash?.(false, err.message); }
-        }}>
-          <input placeholder="Số hóa đơn nhà cung cấp" value={form.supplierInvoiceNo} onChange={e => setForm(f => ({ ...f, supplierInvoiceNo: e.target.value }))} />
-          <input placeholder="Số đơn mua hàng" value={form.poNo} onChange={e => setForm(f => ({ ...f, poNo: e.target.value }))} />
-          <input placeholder="Số phiếu nhập kho (đã ghi sổ)" value={form.grnNo} onChange={e => setForm(f => ({ ...f, grnNo: e.target.value }))} />
-          <input placeholder="Mã phụ tùng" value={form.sku} onChange={e => setForm(f => ({ ...f, sku: e.target.value }))} />
-          <input type="number" placeholder="Số lượng trên hóa đơn" value={form.qty} onChange={e => setForm(f => ({ ...f, qty: e.target.value }))} />
-          <input type="number" placeholder="Đơn giá trên hóa đơn" value={form.unitCost} onChange={e => setForm(f => ({ ...f, unitCost: e.target.value }))} />
-          <button type="submit" className="btn">+ Lập chứng từ hóa đơn mua</button>
-        </form>
+        <div className="card-header">
+          <div>
+            <h3 className="card-title">Danh sách Chứng từ Hóa đơn mua hàng ({docs.length})</h3>
+            <div className="muted">Mở chi tiết chứng từ để xem bảng đối chiếu 3 chiều PO–GRN–Invoice từng dòng SKU và ghi sổ AP 331.</div>
+          </div>
+          <button type="button" className="btn" onClick={() => navigate('/pppt/purchase-invoices/new')}>+ Tạo chứng từ mới</button>
+        </div>
         <DataTable
+          noRowDetail
+          onRowDoubleClick={(r) => navigate(`/pppt/purchase-invoices/${encodeURIComponent(r.docNo)}`)}
           columns={[
-            { key: 'docNo', label: 'Số chứng từ' },
+            { key: 'docNo', label: 'Số chứng từ', render: r => <Link to={`/pppt/purchase-invoices/${encodeURIComponent(r.docNo)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.docNo}</Link> },
             { key: 'supplierInvoiceNo', label: 'Số hóa đơn NCC' },
             { key: 'poNo', label: 'Đơn mua hàng' },
             { key: 'grnNo', label: 'Phiếu nhập kho' },
             { key: 'grandTotal', label: 'Tổng thanh toán', render: r => fmtMoney(r.grandTotal) },
             { key: 'matchStatus', label: 'Đối khớp 3 bên', render: r => <Badge text={r.matchStatus} /> },
             { key: 'status', label: 'Trạng thái', render: r => <Badge text={r.status} /> },
-            { key: 'act', label: 'Công nợ phải trả', render: r => r.status !== 'Posted' ? <button className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/purchase-invoices/${r.docNo}/post-ap`, {}); flash?.(true, 'Đã ghi sổ công nợ phải trả nhà cung cấp (TK 331) và thuế đầu vào (TK 1331).'); load(); } catch (e) { flash?.(false, e.message); } }}>Ghi sổ công nợ phải trả</button> : 'Đã ghi sổ' }
+            { key: 'act', label: 'Thao tác', render: r => (
+              <div className="row" style={{ gap: 6 }}>
+                <button type="button" className="btn xs ghost" onClick={() => navigate(`/pppt/purchase-invoices/${encodeURIComponent(r.docNo)}`)}>Xem chi tiết</button>
+                {r.status !== 'Posted' ? <button type="button" className="btn xs" onClick={async () => { try { await api.post(`/api/v1/pppt/purchase-invoices/${r.docNo}/post-ap`, {}); flash?.(true, 'Đã ghi sổ công nợ phải trả nhà cung cấp (TK 331) và thuế đầu vào (TK 1331).'); load(); } catch (e) { flash?.(false, e.message); } }}>Ghi sổ AP 331</button> : <span className="muted">Đã ghi sổ</span>}
+              </div>
+            ) }
           ]}
           rows={docs}
           empty={<EmptyState text="Chưa có chứng từ hóa đơn mua hàng." />}
@@ -512,12 +482,13 @@ export function PpptPurchaseInvoicePage({ setSubbarActions, flash }) {
 // 4. BÁO GIÁ BÁN SỈ ĐẠI LÝ + CÔNG NỢ PHẢI THU ĐẠI LÝ + GIẢM TRỪ CÔNG NỢ
 // =========================================================================
 export function PpptQuotationsArPage({ setSubbarActions, flash }) {
-  const [tab, setTab] = useState('quotes');
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') || 'quotes';
+  const setTab = (next) => setSearchParams({ tab: next }, { replace: true });
   const [quotes, setQuotes] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [credits, setCredits] = useState([]);
-  const [qForm, setQForm] = useState({ dealerCode: 'VN001', orderType: 'VOR', sku: 'PT-OIL-5W30', qty: 5 });
-  const [payForm, setPayForm] = useState({ dealerCode: 'VN001', invoiceNo: '', amount: 1000000, paymentMethod: 'BankTransfer' });
 
   const load = useCallback(async () => {
     try {
@@ -554,33 +525,29 @@ export function PpptQuotationsArPage({ setSubbarActions, flash }) {
 
       {tab === 'quotes' && (
         <div className="card">
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={async e => {
-            e.preventDefault();
-            try {
-              await api.post('/api/v1/pppt/quotations', { dealerCode: qForm.dealerCode, orderType: qForm.orderType, validDays: 15, lines: [{ sku: qForm.sku, qty: Number(qForm.qty) }] });
-              flash?.(true, 'Đã lập báo giá bán sỉ đại lý (tự áp bảng giá và cập nhật mã phụ tùng thay thế).'); load();
-            } catch (err) { flash?.(false, err.message); }
-          }}>
-            <input placeholder="Mã đại lý" value={qForm.dealerCode} onChange={e => setQForm(f => ({ ...f, dealerCode: e.target.value }))} />
-            <select value={qForm.orderType} onChange={e => setQForm(f => ({ ...f, orderType: e.target.value }))}>
-              <option value="Stock">Đặt định kỳ</option>
-              <option value="VOR">Khẩn cấp xe nằm xưởng</option>
-              <option value="Warranty">Bảo hành chính hãng</option>
-              <option value="Campaign">Chiến dịch kỹ thuật</option>
-            </select>
-            <input placeholder="Mã phụ tùng" value={qForm.sku} onChange={e => setQForm(f => ({ ...f, sku: e.target.value }))} />
-            <input type="number" placeholder="Số lượng" value={qForm.qty} onChange={e => setQForm(f => ({ ...f, qty: e.target.value }))} />
-            <button type="submit" className="btn">+ Lập báo giá</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Báo giá bán sỉ đại lý</h3>
+              <div className="muted">Tự động áp bảng giá chiết khấu bậc và giải quyết mã phụ tùng thay thế (Supersession).</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/pppt/quotations/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/pppt/quotations/${encodeURIComponent(r.quoteNo)}`)}
             columns={[
-              { key: 'quoteNo', label: 'Số báo giá' },
+              { key: 'quoteNo', label: 'Số báo giá', render: r => <Link to={`/pppt/quotations/${encodeURIComponent(r.quoteNo)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.quoteNo}</Link> },
               { key: 'dealerCode', label: 'Đại lý' },
               { key: 'orderType', label: 'Loại đơn', render: r => <Badge text={r.orderType} /> },
               { key: 'priceListCode', label: 'Bảng giá' },
               { key: 'grandTotal', label: 'Tổng sau chiết khấu', render: r => fmtMoney(r.grandTotal) },
               { key: 'status', label: 'Trạng thái', render: r => <Badge text={r.status} /> },
-              { key: 'act', label: 'Chuyển đơn', render: r => r.status !== 'ConvertedToOrder' ? <button className="btn xs" onClick={async () => { try { const res = await api.post(`/api/v1/pppt/quotations/${r.quoteNo}/convert`, {}); flash?.(true, `Đã chuyển thành đơn bán sỉ ${res.orderNo}`); load(); } catch (e) { flash?.(false, e.message); } }}>→ Tạo đơn bán sỉ</button> : r.convertedOrderNo }
+              { key: 'act', label: 'Thao tác', render: r => (
+                <div className="row" style={{ gap: 6 }}>
+                  <button type="button" className="btn xs ghost" onClick={() => navigate(`/pppt/quotations/${encodeURIComponent(r.quoteNo)}`)}>Xem chi tiết</button>
+                  {r.status !== 'ConvertedToOrder' ? <button type="button" className="btn xs" onClick={async () => { try { const res = await api.post(`/api/v1/pppt/quotations/${r.quoteNo}/convert`, {}); flash?.(true, `Đã chuyển thành đơn bán sỉ ${res.orderNo}`); load(); } catch (e) { flash?.(false, e.message); } }}>→ Tạo đơn bán sỉ</button> : <span className="mono">{r.convertedOrderNo}</span>}
+                </div>
+              ) }
             ]}
             rows={quotes}
             empty={<EmptyState text="Chưa có báo giá bán sỉ đại lý." />}
@@ -590,22 +557,18 @@ export function PpptQuotationsArPage({ setSubbarActions, flash }) {
 
       {tab === 'ar' && (
         <div className="card">
-          <h3>Ghi nhận phiếu thu công nợ phải thu đại lý (Nợ 112 / Có 131)</h3>
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={async e => {
-            e.preventDefault();
-            try {
-              await api.post('/api/v1/pppt/dealer-receipts', { dealerCode: payForm.dealerCode, invoiceNo: payForm.invoiceNo || null, amount: Number(payForm.amount), paymentMethod: payForm.paymentMethod });
-              flash?.(true, 'Đã ghi nhận phiếu thu và cập nhật công nợ phải thu đại lý.'); load();
-            } catch (err) { flash?.(false, err.message); }
-          }}>
-            <input placeholder="Mã đại lý" value={payForm.dealerCode} onChange={e => setPayForm(f => ({ ...f, dealerCode: e.target.value }))} />
-            <input placeholder="Số hóa đơn (tùy chọn)" value={payForm.invoiceNo} onChange={e => setPayForm(f => ({ ...f, invoiceNo: e.target.value }))} />
-            <input type="number" placeholder="Số tiền thu" value={payForm.amount} onChange={e => setPayForm(f => ({ ...f, amount: e.target.value }))} />
-            <button type="submit" className="btn">+ Thu công nợ</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Hóa đơn bán hàng & Công nợ phải thu (AR 131)</h3>
+              <div className="muted">Mở chi tiết hóa đơn để xem dòng hàng, ghi nhận phiếu thu (Nợ 112 / Có 131) và xem XML TT78.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/pppt/sales-invoices/new')}>+ Tạo phiếu thu AR mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/pppt/sales-invoices/${encodeURIComponent(r.invoiceNo)}`)}
             columns={[
-              { key: 'invoiceNo', label: 'Số hóa đơn' },
+              { key: 'invoiceNo', label: 'Số hóa đơn', render: r => <Link to={`/pppt/sales-invoices/${encodeURIComponent(r.invoiceNo)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.invoiceNo}</Link> },
               { key: 'orderNo', label: 'Đơn hàng' },
               { key: 'dealerCode', label: 'Đại lý' },
               { key: 'totalAmount', label: 'Tổng tiền', render: r => fmtMoney(r.totalAmount) },
@@ -613,6 +576,7 @@ export function PpptQuotationsArPage({ setSubbarActions, flash }) {
               { key: 'remaining', label: 'Còn nợ', render: r => fmtMoney(r.remaining) },
               { key: 'overdueDays', label: 'Quá hạn', render: r => r.overdueDays > 0 ? <Badge text={`Quá hạn ${r.overdueDays} ngày`} /> : 'Trong hạn' },
               { key: 'status', label: 'Trạng thái', render: r => <Badge text={r.status} /> },
+              { key: 'act', label: 'Thao tác', render: r => <button type="button" className="btn xs ghost" onClick={() => navigate(`/pppt/sales-invoices/${encodeURIComponent(r.invoiceNo)}`)}>Xem chi tiết</button> },
             ]}
             rows={invoices}
             empty={<EmptyState text="Chưa phát sinh hóa đơn công nợ phải thu đại lý." />}

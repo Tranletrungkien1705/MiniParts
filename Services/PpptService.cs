@@ -47,12 +47,14 @@ public interface IPpptService
 
     // 1. ReqChangePrdPrice (Đề nghị đổi giá bán)
     Task<object> ListPriceChangeRequestsAsync(string? status = null);
+    Task<object?> GetPriceChangeRequestAsync(string key);
     Task<object> CreatePriceChangeRequestAsync(CreatePriceChangeReqDto dto);
     Task<object?> SubmitPriceChangeRequestAsync(string requestNo);
     Task<object?> ApprovePriceChangeRequestAsync(string requestNo, bool approve, string? rejectReason = null);
 
     // 2. ReqPrdPrice (Đề nghị cung cấp giá - Duyệt 2 cấp)
     Task<object> ListPriceQuoteRequestsAsync(string? status = null);
+    Task<object?> GetPriceQuoteRequestAsync(string key);
     Task<object> CreatePriceQuoteRequestAsync(CreatePriceQuoteReqDto dto);
     Task<object?> SubmitPriceQuoteRequestAsync(string requestNo);
     Task<object?> ApprovePriceQuoteLevel1Async(string requestNo, ApprovePriceQuoteDto dto);
@@ -80,11 +82,13 @@ public interface IPpptService
 
     // 6. Báo giá B2B (Quotation -> PartsOrder)
     Task<object> ListQuotationsAsync(string? status = null);
+    Task<object?> GetQuotationAsync(string key);
     Task<object> CreateQuotationAsync(CreateQuotationDto dto);
     Task<object?> ConvertQuotationToOrderAsync(string quoteNo);
 
     // 7. Công nợ AR thật (SalesInvoices + Receipts + CreditNotes)
     Task<object> ListSalesInvoicesAsync(string? dealerCode = null, string? status = null);
+    Task<object?> GetSalesInvoiceAsync(string key);
     Task<object> RecordDealerPaymentAsync(RecordDealerReceiptDto dto);
     Task<object> ListCreditNotesAsync(string? dealerCode = null);
 
@@ -304,6 +308,40 @@ public sealed class PpptService(
         return new { count = items.Count, items };
     }
 
+    public async Task<object?> GetPriceChangeRequestAsync(string key)
+    {
+        var k = key.Trim();
+        PriceChangeRequest? req = await db.PriceChangeRequests.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.OrgId == Org && x.RequestNo == k);
+        if (req is null && long.TryParse(k, out var id))
+            req = await db.PriceChangeRequests.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (req is null) return null;
+
+        var lines = await db.PriceChangeRequestLines.AsNoTracking()
+            .Where(l => l.OrgId == Org && l.RequestId == req.Id)
+            .OrderBy(l => l.Id)
+            .ToListAsync();
+        var priceList = await db.PriceLists.AsNoTracking()
+            .FirstOrDefaultAsync(p => p.OrgId == Org && p.Code == req.PriceListCode);
+        var channel = await db.SalesChannelMasters.AsNoTracking()
+            .FirstOrDefaultAsync(c => c.OrgId == Org && c.Code == req.ChannelCode);
+        return new
+        {
+            request = req,
+            lines,
+            priceList,
+            channel,
+            summary = new
+            {
+                lineCount = lines.Count,
+                avgChangePct = lines.Count > 0 ? Math.Round(lines.Average(l => l.ChangePct), 2) : 0m,
+                totalOldValue = lines.Sum(l => l.OldPrice),
+                totalNewBeforeVat = lines.Sum(l => l.NewPriceBeforeVat),
+                totalNewAfterVat = lines.Sum(l => l.NewPriceAfterVat)
+            }
+        };
+    }
+
     public async Task<object> CreatePriceChangeRequestAsync(CreatePriceChangeReqDto dto)
     {
         if (dto.Lines is null || dto.Lines.Count == 0)
@@ -433,6 +471,37 @@ public sealed class PpptService(
         return new { count = items.Count, items };
     }
 
+    public async Task<object?> GetPriceQuoteRequestAsync(string key)
+    {
+        var k = key.Trim();
+        PriceQuoteRequest? req = await db.PriceQuoteRequests.AsNoTracking()
+            .FirstOrDefaultAsync(x => x.OrgId == Org && x.RequestNo == k);
+        if (req is null && long.TryParse(k, out var id))
+            req = await db.PriceQuoteRequests.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (req is null) return null;
+
+        var lines = await db.PriceQuoteRequestLines.AsNoTracking()
+            .Where(l => l.OrgId == Org && l.RequestId == req.Id)
+            .OrderBy(l => l.Id)
+            .ToListAsync();
+        var dealer = await db.Dealers.AsNoTracking()
+            .FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == req.DealerCode);
+        return new
+        {
+            request = req,
+            lines,
+            dealer,
+            summary = new
+            {
+                lineCount = lines.Count,
+                totalQty = lines.Sum(l => l.Qty),
+                totalProposed = lines.Sum(l => l.ProposedPrice * l.Qty),
+                totalApproved = lines.Sum(l => (l.ApprovedPrice > 0 ? l.ApprovedPrice : l.ProposedPrice) * l.Qty),
+                avgMarginPct = lines.Count > 0 ? Math.Round(lines.Average(l => l.MarginPct), 2) : 0m
+            }
+        };
+    }
+
     public async Task<object> CreatePriceQuoteRequestAsync(CreatePriceQuoteReqDto dto)
     {
         if (dto.Lines is null || dto.Lines.Count == 0)
@@ -554,10 +623,24 @@ public sealed class PpptService(
 
     public async Task<object?> GetStockOutOrderAsync(string orderNo)
     {
-        var ord = await db.StockOutOrders.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.OrderNo == orderNo);
+        var k = orderNo.Trim();
+        var ord = await db.StockOutOrders.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.OrderNo == k);
+        if (ord is null && long.TryParse(k, out var id))
+            ord = await db.StockOutOrders.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (ord is null) return null;
-        var lines = await db.StockOutOrderLines.AsNoTracking().Where(l => l.OrgId == Org && l.StockOutOrderId == ord.Id).ToListAsync();
-        return new { ord.Id, ord.OrderNo, ord.OrderTypeCode, ord.WarehouseCode, ord.RefDocNo, ord.ReceiverName, ord.Status, ord.TotalCost, ord.Note, ord.CreatedBy, ord.ApprovedBy, ord.IssuedBy, ord.CreatedAt, ord.ApprovedAt, ord.IssuedAt, lines };
+        var lines = await db.StockOutOrderLines.AsNoTracking().Where(l => l.OrgId == Org && l.StockOutOrderId == ord.Id).OrderBy(l => l.Id).ToListAsync();
+        var journals = await db.InventoryJournalEntries.AsNoTracking().Where(j => j.OrgId == Org && j.RefNo == ord.OrderNo).OrderByDescending(j => j.PostedAt).ToListAsync();
+        var movements = await db.StockMovements.AsNoTracking().Where(m => m.OrgId == Org && m.RefNo == ord.OrderNo).OrderByDescending(m => m.At).ToListAsync();
+        var orderType = await db.StockOutOrderTypeMasters.AsNoTracking().FirstOrDefaultAsync(t => t.OrgId == Org && t.Code == ord.OrderTypeCode);
+        return new
+        {
+            ord.Id, ord.OrderNo, ord.OrderTypeCode, ord.WarehouseCode, ord.RefDocNo, ord.ReceiverName, ord.Status,
+            ord.TotalCost, ord.Note, ord.CreatedBy, ord.ApprovedBy, ord.IssuedBy, ord.CreatedAt, ord.ApprovedAt, ord.IssuedAt,
+            orderType,
+            lines,
+            journals,
+            movements
+        };
     }
 
     public async Task<object> CreateStockOutOrderAsync(CreateStockOutOrderDto dto)
@@ -674,10 +757,17 @@ public sealed class PpptService(
 
     public async Task<object?> GetShippingNoteAsync(string noteNo)
     {
-        var note = await db.ShippingNotes.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.NoteNo == noteNo);
+        var k = noteNo.Trim();
+        var note = await db.ShippingNotes.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.NoteNo == k);
+        if (note is null && long.TryParse(k, out var id))
+            note = await db.ShippingNotes.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (note is null) return null;
-        var lines = await db.ShippingNoteLines.AsNoTracking().Where(l => l.OrgId == Org && l.ShippingNoteId == note.Id).ToListAsync();
-        return new { note, lines };
+        var lines = await db.ShippingNoteLines.AsNoTracking().Where(l => l.OrgId == Org && l.ShippingNoteId == note.Id).OrderBy(l => l.Id).ToListAsync();
+        var osdClaims = await db.OsdClaims.AsNoTracking()
+            .Where(c => c.OrgId == Org && (c.RefDocNo == note.NoteNo || c.RefDocNo == note.RefDocNo))
+            .OrderByDescending(c => c.CreatedAt)
+            .ToListAsync();
+        return new { note, lines, osdClaims };
     }
 
     public async Task<object> CreateShippingNoteAsync(CreateShippingNoteDto dto)
@@ -757,10 +847,29 @@ public sealed class PpptService(
 
     public async Task<object?> GetPurchaseInvoiceAsync(string docNo)
     {
-        var doc = await db.PurchaseInvoiceDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.DocNo == docNo);
+        var k = docNo.Trim();
+        var doc = await db.PurchaseInvoiceDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.DocNo == k);
+        if (doc is null && long.TryParse(k, out var id))
+            doc = await db.PurchaseInvoiceDocuments.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (doc is null) return null;
-        var lines = await db.PurchaseInvoiceDocumentLines.AsNoTracking().Where(l => l.OrgId == Org && l.PurchaseInvoiceId == doc.Id).ToListAsync();
-        return new { doc, lines };
+        var lines = await db.PurchaseInvoiceDocumentLines.AsNoTracking().Where(l => l.OrgId == Org && l.PurchaseInvoiceId == doc.Id).OrderBy(l => l.Id).ToListAsync();
+        var po = await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == Org && p.PoNo == doc.PoNo);
+        var grn = await db.GoodsReceipts.AsNoTracking().FirstOrDefaultAsync(g => g.OrgId == Org && g.GrnNo == doc.GrnNo);
+        var journals = await db.InventoryJournalEntries.AsNoTracking()
+            .Where(j => j.OrgId == Org && (j.RefNo == doc.DocNo || j.RefNo == doc.GrnNo))
+            .OrderByDescending(j => j.PostedAt)
+            .ToListAsync();
+        var threeWaySummary = new
+        {
+            poSubtotal = lines.Sum(l => l.PoQty * l.PoUnitCost),
+            grnAcceptedSubtotal = lines.Sum(l => l.GrnAcceptedQty * l.PoUnitCost),
+            invoiceSubtotal = doc.Subtotal,
+            varianceAmount = doc.VarianceAmount,
+            matchedLineCount = lines.Count(l => l.IsMatched),
+            mismatchLineCount = lines.Count(l => !l.IsMatched),
+            totalLines = lines.Count
+        };
+        return new { doc, lines, po, grn, journals, threeWaySummary };
     }
 
     public async Task<object> CreatePurchaseInvoiceAsync(CreatePurchaseInvoiceDocDto dto)
@@ -883,6 +992,24 @@ public sealed class PpptService(
         return new { count = items.Count, items };
     }
 
+    public async Task<object?> GetQuotationAsync(string key)
+    {
+        var k = key.Trim();
+        var q = await db.PartsQuotations.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.QuoteNo == k);
+        if (q is null && long.TryParse(k, out var id))
+            q = await db.PartsQuotations.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (q is null) return null;
+        var lines = await db.PartsQuotationLines.AsNoTracking()
+            .Where(l => l.OrgId == Org && l.QuotationId == q.Id)
+            .OrderBy(l => l.Id)
+            .ToListAsync();
+        var dealer = await db.Dealers.AsNoTracking().FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == q.DealerCode);
+        var convertedOrder = !string.IsNullOrWhiteSpace(q.ConvertedOrderNo)
+            ? await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.OrgId == Org && o.OrderNo == q.ConvertedOrderNo)
+            : null;
+        return new { quotation = q, lines, dealer, convertedOrder };
+    }
+
     public async Task<object> CreateQuotationAsync(CreateQuotationDto dto)
     {
         if (dto.Lines is null || dto.Lines.Count == 0)
@@ -987,6 +1114,58 @@ public sealed class PpptService(
             };
         }).ToList();
         return new { count = enriched.Count, totalReceivable = enriched.Sum(x => x.remaining), items = enriched };
+    }
+
+    public async Task<object?> GetSalesInvoiceAsync(string key)
+    {
+        var k = key.Trim();
+        var inv = await db.SalesInvoices.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.InvoiceNo == k);
+        if (inv is null && long.TryParse(k, out var id))
+            inv = await db.SalesInvoices.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (inv is null) return null;
+
+        var now = DateTime.Now;
+        var remaining = Math.Max(0, inv.TotalAmount - inv.PaidAmount - inv.CreditApplied);
+        var overdueDays = remaining > 0 && inv.DueDate < now ? (int)(now - inv.DueDate).TotalDays : 0;
+        var effectiveStatus = remaining <= 0 ? "Paid" : (overdueDays > 0 ? "Overdue" : inv.Status);
+
+        var order = await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.OrgId == Org && o.OrderNo == inv.OrderNo);
+        var lines = order is not null
+            ? await db.OrderLines.AsNoTracking().Where(l => l.OrgId == Org && l.OrderId == order.Id).OrderBy(l => l.Id).ToListAsync()
+            : [];
+        var dealer = await db.Dealers.AsNoTracking().FirstOrDefaultAsync(d => d.OrgId == Org && d.DealerCode == inv.DealerCode);
+        var receipts = await db.DealerPaymentReceipts.AsNoTracking()
+            .Where(r => r.OrgId == Org && (r.InvoiceNo == inv.InvoiceNo || r.DealerCode == inv.DealerCode))
+            .OrderByDescending(r => r.PaidAt)
+            .Take(25)
+            .ToListAsync();
+        var creditNotes = await db.CreditNotes.AsNoTracking()
+            .Where(c => c.OrgId == Org && c.OrderNo == inv.OrderNo)
+            .OrderByDescending(c => c.IssuedAt)
+            .ToListAsync();
+        var journals = await db.InventoryJournalEntries.AsNoTracking()
+            .Where(j => j.OrgId == Org && (j.RefNo == inv.InvoiceNo || j.RefNo == inv.OrderNo))
+            .OrderByDescending(j => j.PostedAt)
+            .ToListAsync();
+        var issuedEInvoice = await db.IssuedEInvoices.AsNoTracking()
+            .FirstOrDefaultAsync(e => e.TenantId == Org && (e.SalesInvoiceId == inv.Id || (order != null && e.B2BOrderId == order.Id)));
+
+        return new
+        {
+            invoice = new
+            {
+                inv.Id, inv.InvoiceNo, inv.OrderNo, inv.DealerCode, inv.Subtotal, inv.VatAmount, inv.TotalAmount,
+                inv.PaidAmount, inv.CreditApplied, remaining, inv.IssuedAt, inv.DueDate, overdueDays,
+                status = effectiveStatus, inv.TaxAuthorityCode, inv.CertSerial
+            },
+            order,
+            lines,
+            dealer,
+            receipts,
+            creditNotes,
+            journals,
+            issuedEInvoice
+        };
     }
 
     public async Task<object> RecordDealerPaymentAsync(RecordDealerReceiptDto dto)

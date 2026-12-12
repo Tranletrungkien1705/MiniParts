@@ -153,6 +153,12 @@ public static class P2Endpoints
             return r is null ? Results.NotFound(new { error = $"Không tìm thấy lô nhập khẩu ID {id}." }) : Results.Ok(r);
         });
 
+        g.MapGet("/import-shipments/detail/{key}", async (string key, IP2EnterpriseService svc) =>
+        {
+            var r = await svc.GetImportShipmentDetailByKeyAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy lô nhập khẩu '{key}'." }) : Results.Ok(r);
+        });
+
         g.MapPost("/import-shipments", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
@@ -334,6 +340,12 @@ public static class P2Endpoints
         g.MapGet("/recall-campaigns", async (IP2EnterpriseService svc, string? status) =>
             Results.Ok(await svc.ListRecallCampaignsAsync(status)));
 
+        g.MapGet("/recall-campaigns/{key}", async (string key, IP2EnterpriseService svc) =>
+        {
+            var r = await svc.GetRecallCampaignDetailAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy chiến dịch thu hồi '{key}'." }) : Results.Ok(r);
+        });
+
         g.MapPost("/recall-campaigns", async (CreateRecallCampaignDto dto, IP2EnterpriseService svc, IActorContext actor) =>
         {
             try
@@ -396,11 +408,60 @@ public static class P2Endpoints
         g.MapGet("/einvoices", async (IP2EnterpriseService svc, string? status) =>
             Results.Ok(await svc.ListIssuedEInvoicesAsync(status)));
 
-        g.MapPost("/einvoices", async (CreateIssuedEInvoiceDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapGet("/einvoices/{key}", async (string key, IP2EnterpriseService svc) =>
+        {
+            var r = await svc.GetIssuedEInvoiceDetailAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy hóa đơn điện tử '{key}'." }) : Results.Ok(r);
+        });
+
+        g.MapPost("/einvoices", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Phát hành hóa đơn điện tử TT78", "ChiefAccountant", "SalesManager");
+                var buyerName = S(body, "buyerName") ?? "";
+                var buyerTaxCode = S(body, "buyerTaxCode") ?? "";
+                var buyerAddress = S(body, "buyerAddress") ?? "";
+                var formNo = S(body, "formNo");
+                var series = S(body, "invoiceSeries", "invoiceSerial");
+                var autoSignRaw = S(body, "autoSign");
+                var autoSign = autoSignRaw is null || !string.Equals(autoSignRaw, "false", StringComparison.OrdinalIgnoreCase);
+
+                var parsedLines = new List<CreateIssuedEInvoiceLineDto>();
+                foreach (var l in Arr(body, "lines"))
+                {
+                    var sku = S(l, "partSku", "sku", "partCode") ?? "";
+                    Part? part = null;
+                    if (!string.IsNullOrWhiteSpace(sku))
+                        part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == tenant.OrgId && p.Sku == sku.Trim());
+                    var name = S(l, "partName", "name") ?? part?.Name ?? sku;
+                    var unit = S(l, "unit") ?? part?.Unit ?? "Cái";
+                    var qty = Math.Max(1, (int)Dec(l, "qty", "quantity"));
+                    var price = S(l, "unitPrice", "price") is null ? (part?.Price ?? 0m) : Dec(l, "unitPrice", "price");
+                    var vatRate = S(l, "vatRate") is null ? (part?.VatRate ?? 8) : (int)Dec(l, "vatRate");
+                    parsedLines.Add(new CreateIssuedEInvoiceLineDto(string.IsNullOrWhiteSpace(sku) ? "PT-KHAC" : sku.Trim(), name, unit, qty, price, vatRate));
+                }
+
+                var sub = Dec(body, "subtotal");
+                var vat = Dec(body, "vatAmount");
+                if (parsedLines.Count > 0)
+                {
+                    sub = parsedLines.Sum(x => Math.Round(x.Qty * x.UnitPrice, 0));
+                    vat = parsedLines.Sum(x => Math.Round(x.Qty * x.UnitPrice * x.VatRate / 100m, 0));
+                }
+
+                var dto = new CreateIssuedEInvoiceDto(
+                    Lng(body, "salesInvoiceId"),
+                    Lng(body, "b2BOrderId", "b2bOrderId"),
+                    buyerName,
+                    buyerTaxCode,
+                    buyerAddress,
+                    sub,
+                    vat,
+                    formNo,
+                    series,
+                    autoSign,
+                    parsedLines.Count > 0 ? parsedLines : null);
                 return Results.Ok(await svc.IssueEInvoiceAsync(dto));
             }
             catch (Exception ex) { return HandleErr(ex); }
@@ -629,21 +690,42 @@ public static class P2Endpoints
         g.MapGet("/recalls", async (IP2EnterpriseService svc, string? status) =>
             Results.Ok(await svc.ListRecallCampaignsAsync(status)));
 
-        g.MapPost("/recalls", async (CreateRecallCampaignDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapGet("/recalls/{key}", async (string key, IP2EnterpriseService svc) =>
+        {
+            var r = await svc.GetRecallCampaignDetailAsync(key);
+            return r is null ? Results.NotFound(new { error = $"Không tìm thấy lệnh thu hồi '{key}'." }) : Results.Ok(r);
+        });
+
+        g.MapPost("/recalls", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Tạo chiến dịch thu hồi phụ tùng lỗi", "WarehouseManager", "PurchasingManager");
+                var part = await ResolvePartAsync(db, tenant, S(body, "partId") ?? S(body, "partSku", "partCode", "sku"));
+                var lotPattern = S(body, "affectedLotPattern", "lotNo", "lotPattern") ?? "LOT-*";
+                var title = S(body, "title", "reason") ?? $"Thu hồi phụ tùng {part.Sku} lô {lotPattern}";
+                var severity = S(body, "severity") ?? "Cao";
+                var notes = S(body, "notes", "reason");
+                var qWhId = Lng(body, "quarantineWarehouseId");
+                var dto = new CreateRecallCampaignDto(title, part.Id, lotPattern, severity, qWhId, notes);
                 return Results.Ok(await svc.CreateRecallCampaignAsync(dto));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });
 
-        g.MapPost("/recalls/{id:long}/quarantine", async (long id, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/recalls/{key}/quarantine", async (string key, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Cách ly tồn kho thu hồi theo lô", "WarehouseManager", "PurchasingManager");
+                long id;
+                if (!long.TryParse(key, out id))
+                {
+                    var found = await db.PartRecallCampaigns.AsNoTracking()
+                        .FirstOrDefaultAsync(r => r.TenantId == tenant.OrgId && r.RecallCode == key)
+                        ?? throw new InvalidOperationException($"Không tìm thấy chiến dịch thu hồi '{key}'.");
+                    id = found.Id;
+                }
                 return Results.Ok(await svc.QuarantineAffectedStockAsync(id));
             }
             catch (Exception ex) { return HandleErr(ex); }

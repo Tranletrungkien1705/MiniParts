@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, downloadTableExport, fmtDate, fmtMoney, fmtNum, viStatus } from '../api';
 import { StatusBadge, rd } from '../components/UiComponents';
+import { openVinaPdfPreview } from '../vinacore-ui/components/VinaTopbarHub.jsx';
 
 function PageHeader({ title, subtitle }) {
   return (
@@ -32,10 +34,10 @@ function EmptyState({ text }) {
   return <div className="muted" style={{ padding: 20, textAlign: 'center' }}>{text}</div>;
 }
 
-function DataTable({ columns, rows, empty }) {
+function DataTable({ columns, rows, empty, onRowDoubleClick, noRowDetail = false }) {
   if (!rows || rows.length === 0) return empty || <EmptyState text="Chưa có dữ liệu." />;
   return (
-    <div className="table-wrap" style={{ overflowX: 'auto' }}>
+    <div className="table-wrap" style={{ overflowX: 'auto' }} data-no-row-detail={noRowDetail || onRowDoubleClick ? 'true' : undefined}>
       <table>
         <thead>
           <tr>
@@ -44,7 +46,20 @@ function DataTable({ columns, rows, empty }) {
         </thead>
         <tbody>
           {rows.map((r, idx) => (
-            <tr key={r.id || r.shipmentNo || r.asnNo || r.waveNo || r.kitCode || r.claimNo || r.recallNo || r.invoiceNo || idx} {...rd(r)}>
+            <tr
+              key={r.shipment?.id || r.id || r.shipmentCode || r.shipmentNo || r.asnNo || r.waveNo || r.kitCode || r.claimCode || r.claimNo || r.recallCode || r.recallNo || r.invoiceNo || idx}
+              {...(onRowDoubleClick
+                ? {
+                    className: 'clickable',
+                    style: { cursor: 'pointer' },
+                    title: 'Nhấp đúp để mở trang chi tiết chứng từ',
+                    onDoubleClick: (e) => {
+                      if (e.target.closest('button, a, input, select')) return;
+                      onRowDoubleClick(r);
+                    },
+                  }
+                : rd(r))}
+            >
               {columns.map((c) => <td key={c.key}>{c.render ? c.render(r) : (r[c.key] ?? '—')}</td>)}
             </tr>
           ))}
@@ -68,40 +83,26 @@ async function safeGetList(url) {
 // 1. LÔ NHẬP KHẨU, THÔNG BÁO GIAO HÀNG TRƯỚC (ASN) & PHÂN BỔ CHI PHÍ NHẬP KHẨU
 // =========================================================================
 export function ImportLogisticsPage({ setSubbarActions, flash }) {
-  const [tab, setTab] = useState('shipments');
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') || 'shipments';
+  const setTab = (next) => setSearchParams({ tab: next }, { replace: true });
   const [shipments, setShipments] = useState([]);
   const [asns, setAsns] = useState([]);
   const [landedCosts, setLandedCosts] = useState([]);
   const [busy, setBusy] = useState(false);
 
-  const [shipForm, setShipForm] = useState({
-    poNo: '',
-    supplierCode: 'NCC-BOSCH',
-    billOfLadingNo: '',
-    containerNo: '',
-    portOfLoading: 'Busan (Hàn Quốc)',
-    portOfDischarge: 'Cảng Hải Phòng',
-    etaDate: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
-    freightCost: 18500000,
-    customsDuty: 12000000,
-  });
-
-  const [asnForm, setAsnForm] = useState({
-    shipmentNo: '',
-    poNo: '',
-    warehouseCode: 'KHO-PT01',
-    expectedDate: new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10),
-    sku: 'PT-OIL-5W30',
-    qty: 50,
-  });
-
-  const [costForm, setCostForm] = useState({
-    shipmentNo: '',
-    costType: 'Cước vận tải quốc tế',
-    amount: 15000000,
-    allocationMethod: 'ByValue',
-    note: 'Phân bổ cước tàu & phí làm hàng tại cảng',
-  });
+  const normalizeShip = (raw) => {
+    const s = raw?.shipment || raw || {};
+    const lines = raw?.lines || [];
+    return {
+      ...s,
+      lines,
+      shipmentCode: s.shipmentCode || s.shipmentNo || `#${s.id}`,
+      totalQty: lines.reduce((a, b) => a + Number(b.expectedQty || b.qty || 0), 0),
+      totalOverhead: Number(s.freightCost || 0) + Number(s.insuranceCost || 0) + Number(s.importDutyCost || 0) + Number(s.portHandlingCost || 0),
+    };
+  };
 
   const load = useCallback(async () => {
     const [s, a, c] = await Promise.all([
@@ -109,9 +110,9 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
       safeGetList('/api/p2/asns'),
       safeGetList('/api/p2/landed-costs'),
     ]);
-    setShipments(s);
-    setAsns(a);
-    setLandedCosts(c);
+    setShipments(s.map(normalizeShip));
+    setAsns(a.map(normalizeShip));
+    setLandedCosts(c.map(normalizeShip));
   }, []);
 
   useEffect(() => { load(); }, [load]);
@@ -121,78 +122,40 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
       <>
         <button type="button" className="btn ghost sm" onClick={() => {
           const rows = tab === 'shipments'
-            ? shipments.map(r => [r.shipmentNo || r.id, r.poNo || '—', r.billOfLadingNo || '—', r.containerNo || '—', r.portOfDischarge || '—', fmtDate(r.etaDate), viStatus(r.status)])
+            ? shipments.map(r => [r.shipmentCode, r.billOfLadingNo || '—', r.containerNo || '—', r.vesselOrFlight || '—', fmtDate(r.etaDate), r.totalLandedCost || 0, viStatus(r.status)])
             : tab === 'asn'
-              ? asns.map(r => [r.asnNo || r.id, r.shipmentNo || r.poNo || '—', r.warehouseCode || '—', fmtDate(r.expectedDate), fmtNum(r.totalQty ?? r.qty), viStatus(r.status)])
-              : landedCosts.map(r => [r.allocationNo || r.id, r.shipmentNo || '—', r.costType || '—', r.amount || 0, r.allocationMethod === 'ByQty' ? 'Theo số lượng' : 'Theo giá trị', viStatus(r.status)]);
+              ? asns.map(r => [r.shipmentCode, r.billOfLadingNo || '—', fmtDate(r.etaDate), fmtNum(r.totalQty), viStatus(r.status)])
+              : landedCosts.map(r => [r.shipmentCode, r.totalFobValue || 0, r.totalOverhead || 0, r.totalLandedCost || 0, r.landedCostAllocated ? 'Đã phân bổ' : 'Chờ phân bổ']);
           const cols = tab === 'shipments'
-            ? ['Mã lô nhập', 'Đơn mua hàng', 'Số vận đơn', 'Số container', 'Cảng đích', 'Dự kiến cập cảng', 'Trạng thái']
+            ? ['Mã lô nhập', 'Số vận đơn', 'Số container', 'Tàu / Chuyến bay', 'Dự kiến cập cảng', 'Tổng Landed Cost', 'Trạng thái']
             : tab === 'asn'
-              ? ['Số thông báo giao trước', 'Lô / Đơn mua', 'Kho nhận', 'Ngày dự kiến', 'Tổng số lượng', 'Trạng thái']
-              : ['Mã phân bổ', 'Lô nhập khẩu', 'Loại chi phí', 'Số tiền', 'Tiêu thức phân bổ', 'Trạng thái'];
+              ? ['Số thông báo (ASN)', 'Số vận đơn', 'Ngày dự kiến', 'Tổng số lượng', 'Trạng thái']
+              : ['Mã lô nhập khẩu', 'Giá trị FOB', 'Chi phí nhập khẩu', 'Tổng Landed Cost', 'Phân bổ giá vốn'];
           return downloadTableExport('xlsx', `Nhập khẩu & Chi phí (${tab})`, cols, rows);
         }}>Xuất Excel (.xlsx)</button>
         <button type="button" className="btn ghost sm" onClick={() => {
           const rows = tab === 'shipments'
-            ? shipments.map(r => [r.shipmentNo || r.id, r.billOfLadingNo || '—', r.containerNo || '—', fmtDate(r.etaDate), viStatus(r.status)])
+            ? shipments.map(r => [r.shipmentCode, r.billOfLadingNo || '—', r.containerNo || '—', fmtDate(r.etaDate), viStatus(r.status)])
             : tab === 'asn'
-              ? asns.map(r => [r.asnNo || r.id, r.warehouseCode || '—', fmtDate(r.expectedDate), fmtNum(r.totalQty ?? r.qty), viStatus(r.status)])
-              : landedCosts.map(r => [r.allocationNo || r.id, r.shipmentNo || '—', r.costType || '—', fmtMoney(r.amount), viStatus(r.status)]);
+              ? asns.map(r => [r.shipmentCode, r.billOfLadingNo || '—', fmtDate(r.etaDate), fmtNum(r.totalQty), viStatus(r.status)])
+              : landedCosts.map(r => [r.shipmentCode, fmtMoney(r.totalFobValue), fmtMoney(r.totalOverhead), fmtMoney(r.totalLandedCost), r.landedCostAllocated ? 'Đã phân bổ' : 'Chờ']);
           const cols = tab === 'shipments'
             ? ['Mã lô nhập', 'Số vận đơn', 'Container', 'Dự kiến cập cảng', 'Trạng thái']
             : tab === 'asn'
-              ? ['Số thông báo', 'Kho nhận', 'Ngày dự kiến', 'Số lượng', 'Trạng thái']
-              : ['Mã phân bổ', 'Lô nhập', 'Loại chi phí', 'Số tiền', 'Trạng thái'];
+              ? ['Số thông báo', 'Vận đơn', 'Ngày dự kiến', 'Số lượng', 'Trạng thái']
+              : ['Mã lô nhập', 'FOB', 'Chi phí NK', 'Tổng Landed', 'Phân bổ'];
           return downloadTableExport('pdf', `Nhập khẩu & Chi phí (${tab})`, cols, rows);
         }}>In / Tải PDF</button>
       </>
     );
   }, [tab, shipments, asns, landedCosts, setSubbarActions]);
 
-  async function createShipment(e) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api.post('/api/p2/import-shipments', {
-        ...shipForm,
-        freightCost: Number(shipForm.freightCost || 0),
-        customsDuty: Number(shipForm.customsDuty || 0),
-      });
-      flash?.(true, 'Đã tạo lô nhập khẩu và lưu thông tin vận đơn/container.');
-      await load();
-    } catch (err) {
-      flash?.(false, err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function advanceShipment(item, nextStatus) {
     setBusy(true);
     try {
-      const key = item.shipment?.id ?? item.id ?? item.shipment?.shipmentCode ?? item.shipmentNo;
+      const key = item.id ?? item.shipmentCode;
       await api.post(`/api/p2/import-shipments/${encodeURIComponent(key)}/status`, { status: nextStatus });
-      flash?.(true, `Đã cập nhật lô ${key} sang trạng thái: ${viStatus(nextStatus)}.`);
-      await load();
-    } catch (err) {
-      flash?.(false, err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createAsn(e) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api.post('/api/p2/asns', {
-        shipmentNo: asnForm.shipmentNo,
-        poNo: asnForm.poNo,
-        warehouseCode: asnForm.warehouseCode,
-        expectedDate: asnForm.expectedDate,
-        lines: [{ partSku: asnForm.sku, expectedQty: Number(asnForm.qty || 1) }],
-      });
-      flash?.(true, 'Đã lập Thông báo giao hàng trước cho kho.');
+      flash?.(true, `Đã cập nhật lô ${item.shipmentCode} sang trạng thái: ${viStatus(nextStatus)}.`);
       await load();
     } catch (err) {
       flash?.(false, err.message);
@@ -204,29 +167,9 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
   async function receiveAsn(item) {
     setBusy(true);
     try {
-      const key = item.shipment?.id ?? item.id ?? item.shipment?.shipmentCode ?? item.asnNo;
+      const key = item.id ?? item.shipmentCode;
       await api.post(`/api/p2/asns/${encodeURIComponent(key)}/receive`, {});
-      flash?.(true, `Đã xác nhận nhận hàng theo thông báo ${key}.`);
-      await load();
-    } catch (err) {
-      flash?.(false, err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createLandedCost(e) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api.post('/api/p2/landed-costs', {
-        shipmentNo: costForm.shipmentNo,
-        costType: costForm.costType,
-        amount: Number(costForm.amount || 0),
-        allocationMethod: costForm.allocationMethod,
-        note: costForm.note,
-      });
-      flash?.(true, 'Đã ghi nhận chi phí nhập khẩu chờ phân bổ vào giá vốn.');
+      flash?.(true, `Đã xác nhận nhận hàng theo thông báo ${item.shipmentCode}.`);
       await load();
     } catch (err) {
       flash?.(false, err.message);
@@ -238,7 +181,7 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
   async function allocateLandedCost(item) {
     setBusy(true);
     try {
-      const key = item.shipment?.id ?? item.id ?? item.shipment?.shipmentCode ?? item.allocationNo;
+      const key = item.id ?? item.shipmentCode;
       await api.post(`/api/p2/landed-costs/${encodeURIComponent(key)}/allocate`, {});
       flash?.(true, 'Đã phân bổ chi phí nhập khẩu vào giá vốn bình quân.');
       await load();
@@ -267,33 +210,30 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
 
       {tab === 'shipments' && (
         <div className="card">
-          <h3>Tạo lô nhập khẩu & Khai báo Container / Vận đơn</h3>
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={createShipment}>
-            <input placeholder="Số đơn mua hàng" value={shipForm.poNo} onChange={e => setShipForm(f => ({ ...f, poNo: e.target.value }))} />
-            <input placeholder="Mã nhà cung cấp" value={shipForm.supplierCode} onChange={e => setShipForm(f => ({ ...f, supplierCode: e.target.value }))} />
-            <input placeholder="Số vận đơn (B/L)" value={shipForm.billOfLadingNo} onChange={e => setShipForm(f => ({ ...f, billOfLadingNo: e.target.value }))} />
-            <input placeholder="Số container" value={shipForm.containerNo} onChange={e => setShipForm(f => ({ ...f, containerNo: e.target.value }))} />
-            <input placeholder="Cảng xếp hàng" value={shipForm.portOfLoading} onChange={e => setShipForm(f => ({ ...f, portOfLoading: e.target.value }))} />
-            <input placeholder="Cảng dỡ hàng" value={shipForm.portOfDischarge} onChange={e => setShipForm(f => ({ ...f, portOfDischarge: e.target.value }))} />
-            <input type="date" value={shipForm.etaDate} onChange={e => setShipForm(f => ({ ...f, etaDate: e.target.value }))} />
-            <input type="number" placeholder="Cước vận chuyển" value={shipForm.freightCost} onChange={e => setShipForm(f => ({ ...f, freightCost: e.target.value }))} />
-            <button type="submit" className="btn" disabled={busy}>+ Tạo lô nhập khẩu</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Lô nhập khẩu & Container / Vận đơn</h3>
+              <div className="muted">Nhấp đúp dòng hoặc bấm Xem chi tiết để mở không gian quản trị đa dòng & phân bổ Landed Cost.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/p2/import-logistics/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`)}
             columns={[
-              { key: 'shipmentNo', label: 'Mã lô nhập', render: r => r.shipmentNo || `#${r.id}` },
-              { key: 'poNo', label: 'Đơn mua hàng', render: r => r.poNo || '—' },
+              { key: 'shipmentCode', label: 'Mã lô nhập', render: r => <Link to={`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.shipmentCode}</Link> },
               { key: 'billOfLadingNo', label: 'Số vận đơn', render: r => r.billOfLadingNo || '—' },
               { key: 'containerNo', label: 'Số container', render: r => r.containerNo || '—' },
-              { key: 'portOfDischarge', label: 'Cảng đích', render: r => r.portOfDischarge || '—' },
+              { key: 'lines', label: 'Số dòng SKU', render: r => r.lines?.length ?? 0 },
               { key: 'etaDate', label: 'Dự kiến cập cảng', render: r => fmtDate(r.etaDate) },
-              { key: 'freightCost', label: 'Chi phí dự kiến', render: r => fmtMoney((r.freightCost || 0) + (r.customsDuty || 0)) },
+              { key: 'totalLandedCost', label: 'Tổng Landed Cost', render: r => fmtMoney(r.totalLandedCost || r.totalFobValue) },
               { key: 'status', label: 'Trạng thái', render: r => <StatusBadge status={r.status} /> },
               {
                 key: 'act',
-                label: 'Cập nhật chặng',
+                label: 'Thao tác',
                 render: r => (
                   <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                    <button type="button" className="btn xs ghost" onClick={() => navigate(`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`)}>Xem chi tiết</button>
                     {r.status === 'Planned' && <button type="button" className="btn xs ghost" disabled={busy} onClick={() => advanceShipment(r, 'InTransit')}>Đang vận chuyển</button>}
                     {r.status === 'InTransit' && <button type="button" className="btn xs ghost" disabled={busy} onClick={() => advanceShipment(r, 'Arrived')}>Đã cập cảng</button>}
                     {r.status === 'Arrived' && <button type="button" className="btn xs" disabled={busy} onClick={() => advanceShipment(r, 'CustomsCleared')}>Đã thông quan</button>}
@@ -310,30 +250,32 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
 
       {tab === 'asn' && (
         <div className="card">
-          <h3>Lập Thông báo giao hàng trước</h3>
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={createAsn}>
-            <input placeholder="Mã lô nhập khẩu" value={asnForm.shipmentNo} onChange={e => setAsnForm(f => ({ ...f, shipmentNo: e.target.value }))} />
-            <input placeholder="Số đơn mua hàng" value={asnForm.poNo} onChange={e => setAsnForm(f => ({ ...f, poNo: e.target.value }))} />
-            <input placeholder="Kho tiếp nhận" value={asnForm.warehouseCode} onChange={e => setAsnForm(f => ({ ...f, warehouseCode: e.target.value }))} />
-            <input type="date" value={asnForm.expectedDate} onChange={e => setAsnForm(f => ({ ...f, expectedDate: e.target.value }))} />
-            <input placeholder="Mã phụ tùng" value={asnForm.sku} onChange={e => setAsnForm(f => ({ ...f, sku: e.target.value }))} />
-            <input type="number" placeholder="Số lượng dự kiến" value={asnForm.qty} onChange={e => setAsnForm(f => ({ ...f, qty: e.target.value }))} />
-            <button type="submit" className="btn" disabled={busy}>+ Tạo thông báo giao trước</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Thông báo giao hàng trước (ASN)</h3>
+              <div className="muted">Khai báo đa dòng phụ tùng dự kiến về kho & xác nhận tiếp nhận tại cổng kho.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/p2/import-logistics/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`)}
             columns={[
-              { key: 'asnNo', label: 'Số thông báo', render: r => r.asnNo || `#${r.id}` },
-              { key: 'shipmentNo', label: 'Lô nhập / Đơn mua', render: r => r.shipmentNo || r.poNo || '—' },
-              { key: 'warehouseCode', label: 'Kho nhận' },
-              { key: 'expectedDate', label: 'Ngày giao dự kiến', render: r => fmtDate(r.expectedDate) },
-              { key: 'totalQty', label: 'Tổng SL dự kiến', render: r => fmtNum(r.totalQty ?? r.qty) },
+              { key: 'shipmentCode', label: 'Số thông báo', render: r => <Link to={`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.shipmentCode}</Link> },
+              { key: 'billOfLadingNo', label: 'Số vận đơn', render: r => r.billOfLadingNo || '—' },
+              { key: 'vesselOrFlight', label: 'Tàu / Chuyến bay', render: r => r.vesselOrFlight || '—' },
+              { key: 'etaDate', label: 'Ngày giao dự kiến', render: r => fmtDate(r.etaDate) },
+              { key: 'totalQty', label: 'Tổng SL dự kiến', render: r => fmtNum(r.totalQty) },
               { key: 'status', label: 'Trạng thái', render: r => <StatusBadge status={r.status} /> },
               {
                 key: 'act',
                 label: 'Thao tác',
-                render: r => r.status !== 'Received'
-                  ? <button type="button" className="btn xs" disabled={busy} onClick={() => receiveAsn(r)}>Xác nhận nhận hàng</button>
-                  : 'Đã tiếp nhận',
+                render: r => (
+                  <div className="row" style={{ gap: 6 }}>
+                    <button type="button" className="btn xs ghost" onClick={() => navigate(`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`)}>Xem chi tiết</button>
+                    {r.status !== 'Received' ? <button type="button" className="btn xs" disabled={busy} onClick={() => receiveAsn(r)}>Xác nhận nhận hàng</button> : <span className="muted">Đã tiếp nhận</span>}
+                  </div>
+                ),
               },
             ]}
             rows={asns}
@@ -344,37 +286,31 @@ export function ImportLogisticsPage({ setSubbarActions, flash }) {
 
       {tab === 'landed' && (
         <div className="card">
-          <h3>Phân bổ chi phí nhập khẩu vào giá vốn</h3>
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={createLandedCost}>
-            <input placeholder="Mã lô nhập khẩu" value={costForm.shipmentNo} onChange={e => setCostForm(f => ({ ...f, shipmentNo: e.target.value }))} />
-            <select value={costForm.costType} onChange={e => setCostForm(f => ({ ...f, costType: e.target.value }))}>
-              <option value="Cước vận tải quốc tế">Cước vận tải quốc tế</option>
-              <option value="Thuế nhập khẩu">Thuế nhập khẩu</option>
-              <option value="Bảo hiểm hàng hóa">Bảo hiểm hàng hóa</option>
-              <option value="Phí lưu kho bãi & thông quan">Phí lưu kho bãi & thông quan</option>
-            </select>
-            <input type="number" placeholder="Số tiền chi phí" value={costForm.amount} onChange={e => setCostForm(f => ({ ...f, amount: e.target.value }))} />
-            <select value={costForm.allocationMethod} onChange={e => setCostForm(f => ({ ...f, allocationMethod: e.target.value }))}>
-              <option value="ByValue">Phân bổ theo giá trị hàng</option>
-              <option value="ByQty">Phân bổ theo số lượng</option>
-            </select>
-            <input placeholder="Ghi chú chứng từ" value={costForm.note} onChange={e => setCostForm(f => ({ ...f, note: e.target.value }))} />
-            <button type="submit" className="btn" disabled={busy}>+ Ghi nhận chi phí</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Phân bổ chi phí nhập khẩu (Landed Cost) vào giá vốn</h3>
+              <div className="muted">Mở chi tiết lô nhập để bổ sung cước tàu, bảo hiểm, thuế nhập khẩu và phân bổ tự động theo tỷ trọng FOB.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/p2/import-logistics/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`)}
             columns={[
-              { key: 'allocationNo', label: 'Mã phân bổ', render: r => r.allocationNo || `#${r.id}` },
-              { key: 'shipmentNo', label: 'Mã lô nhập khẩu' },
-              { key: 'costType', label: 'Khoản mục chi phí' },
-              { key: 'amount', label: 'Số tiền', render: r => fmtMoney(r.amount) },
-              { key: 'allocationMethod', label: 'Tiêu thức', render: r => r.allocationMethod === 'ByQty' ? 'Theo số lượng' : 'Theo giá trị' },
-              { key: 'status', label: 'Trạng thái', render: r => <StatusBadge status={r.status} /> },
+              { key: 'shipmentCode', label: 'Mã lô nhập khẩu', render: r => <Link to={`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.shipmentCode}</Link> },
+              { key: 'totalFobValue', label: 'Giá trị FOB', render: r => fmtMoney(r.totalFobValue) },
+              { key: 'totalOverhead', label: 'Tổng chi phí NK', render: r => fmtMoney(r.totalOverhead) },
+              { key: 'totalLandedCost', label: 'Tổng Landed Cost', render: r => fmtMoney(r.totalLandedCost) },
+              { key: 'landedCostAllocated', label: 'Trạng thái phân bổ', render: r => <StatusBadge status={r.landedCostAllocated ? 'Allocated' : 'Pending'} /> },
               {
                 key: 'act',
                 label: 'Hạch toán giá vốn',
-                render: r => (r.status !== 'Posted' && r.status !== 'Closed' && r.status !== 'Allocated')
-                  ? <button type="button" className="btn xs" disabled={busy} onClick={() => allocateLandedCost(r)}>Phân bổ vào giá vốn</button>
-                  : 'Đã phân bổ',
+                render: r => (
+                  <div className="row" style={{ gap: 6 }}>
+                    <button type="button" className="btn xs ghost" onClick={() => navigate(`/p2/import-logistics/${encodeURIComponent(r.shipmentCode)}`)}>Xem chi tiết</button>
+                    {!r.landedCostAllocated ? <button type="button" className="btn xs" disabled={busy} onClick={() => allocateLandedCost(r)}>Phân bổ vào giá vốn</button> : <span className="muted">Đã phân bổ</span>}
+                  </div>
+                ),
               },
             ]}
             rows={landedCosts}
@@ -772,7 +708,10 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
 // 3. KHIẾU NẠI CHẤT LƯỢNG, THU HỒI PHỤ TÙNG LỖI & HÓA ĐƠN ĐIỆN TỬ (TT78)
 // =========================================================================
 export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
-  const [tab, setTab] = useState('claims');
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') || 'claims';
+  const setTab = (next) => setSearchParams({ tab: next }, { replace: true });
   const [claims, setClaims] = useState([]);
   const [recalls, setRecalls] = useState([]);
   const [eInvoices, setEInvoices] = useState([]);
@@ -784,13 +723,6 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
     lotNo: 'LOT-2026-01',
     defectQty: 2,
     defectReason: 'Nứt bề mặt má phanh khi kiểm tra đầu vào',
-  });
-
-  const [recallForm, setRecallForm] = useState({
-    partSku: 'PT-BRAKE-PAD',
-    lotNo: 'LOT-2026-01',
-    reason: 'Thông báo thu hồi kỹ thuật từ nhà sản xuất',
-    severity: 'Cao',
   });
 
   const load = useCallback(async () => {
@@ -811,27 +743,27 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
       <>
         <button type="button" className="btn ghost sm" onClick={() => {
           const rows = tab === 'claims'
-            ? claims.map(x => [x.claimNo || x.id, x.partSku, x.lotNo || '—', x.defectQty ?? 0, x.defectReason || '—', viStatus(x.status)])
+            ? claims.map(x => [x.claimCode || x.claimNo || x.id, x.partCode || x.partSku, x.lotNumber || x.lotNo || '—', x.qtyAffected ?? x.defectQty ?? 0, x.defectCategory || x.defectReason || '—', viStatus(x.status)])
             : tab === 'recalls'
-              ? recalls.map(x => [x.recallNo || x.id, x.partSku, x.lotNo || '—', x.quarantinedQty ?? 0, x.reason || '—', viStatus(x.status)])
-              : eInvoices.map(x => [x.invoiceNo || x.docNo || x.id, x.invoiceSerial || '—', x.buyerName || x.dealerCode || '—', x.grandTotal ?? x.totalAmount ?? 0, fmtDate(x.issuedAt || x.createdAt), viStatus(x.status || 'Published')]);
+              ? recalls.map(x => [x.recallCode || x.recallNo || x.id, x.partCode || x.partSku, x.affectedLotPattern || x.lotNo || '—', x.quarantinedQty ?? 0, x.title || x.reason || '—', viStatus(x.status)])
+              : eInvoices.map(x => [x.invoiceNo || x.docNo || x.id, `${x.formNo || '1'}${x.invoiceSeries || x.invoiceSerial || ''}`, x.buyerName || x.dealerCode || '—', x.totalAmount ?? x.grandTotal ?? 0, fmtDate(x.issuedAt || x.createdAt), viStatus(x.status || 'Accepted')]);
           const cols = tab === 'claims'
             ? ['Mã khiếu nại', 'Mã phụ tùng', 'Số lô', 'Số lượng lỗi', 'Mô tả lỗi', 'Trạng thái']
             : tab === 'recalls'
-              ? ['Mã thu hồi', 'Mã phụ tùng', 'Số lô lỗi', 'SL đã cách ly', 'Lý do thu hồi', 'Trạng thái']
-              : ['Số hóa đơn điện tử', 'Ký hiệu', 'Người mua / Đại lý', 'Tổng thanh toán', 'Ngày phát hành', 'Trạng thái'];
+              ? ['Mã thu hồi', 'Mã phụ tùng', 'Mẫu lô lỗi', 'SL đã cách ly', 'Tiêu đề chiến dịch', 'Trạng thái']
+              : ['Số hóa đơn điện tử', 'Mẫu số / Ký hiệu', 'Người mua / Đại lý', 'Tổng thanh toán', 'Ngày phát hành', 'Trạng thái'];
           return downloadTableExport('xlsx', `Chất lượng, Thu hồi & Hóa đơn điện tử (${tab})`, cols, rows);
         }}>Xuất Excel (.xlsx)</button>
         <button type="button" className="btn ghost sm" onClick={() => {
           const rows = tab === 'claims'
-            ? claims.map(x => [x.claimNo || x.id, x.partSku, x.defectQty ?? 0, viStatus(x.status)])
+            ? claims.map(x => [x.claimCode || x.claimNo || x.id, x.partCode || x.partSku, x.qtyAffected ?? x.defectQty ?? 0, viStatus(x.status)])
             : tab === 'recalls'
-              ? recalls.map(x => [x.recallNo || x.id, x.partSku, x.lotNo || '—', viStatus(x.status)])
-              : eInvoices.map(x => [x.invoiceNo || x.docNo || x.id, x.buyerName || x.dealerCode || '—', fmtMoney(x.grandTotal ?? x.totalAmount), viStatus(x.status || 'Published')]);
+              ? recalls.map(x => [x.recallCode || x.recallNo || x.id, x.partCode || x.partSku, x.affectedLotPattern || x.lotNo || '—', viStatus(x.status)])
+              : eInvoices.map(x => [x.invoiceNo || x.docNo || x.id, x.buyerName || x.dealerCode || '—', fmtMoney(x.totalAmount ?? x.grandTotal), viStatus(x.status || 'Accepted')]);
           const cols = tab === 'claims'
             ? ['Mã khiếu nại', 'Mã phụ tùng', 'SL lỗi', 'Trạng thái']
             : tab === 'recalls'
-              ? ['Mã thu hồi', 'Mã phụ tùng', 'Số lô', 'Trạng thái']
+              ? ['Mã thu hồi', 'Mã phụ tùng', 'Mẫu lô', 'Trạng thái']
               : ['Số hóa đơn', 'Khách hàng', 'Tổng tiền', 'Trạng thái'];
           return downloadTableExport('pdf', `Chất lượng, Thu hồi & Hóa đơn điện tử (${tab})`, cols, rows);
         }}>In / Tải PDF</button>
@@ -859,23 +791,9 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
   async function resolveClaim(item, status) {
     setBusy(true);
     try {
-      const key = item.claimNo || item.id;
-      await api.post(`/api/p2/quality-claims/${encodeURIComponent(key)}/resolve`, { status });
-      flash?.(true, `Đã cập nhật khiếu nại ${key} sang trạng thái: ${viStatus(status)}.`);
-      await load();
-    } catch (err) {
-      flash?.(false, err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function createRecall(e) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api.post('/api/p2/recalls', recallForm);
-      flash?.(true, 'Đã ban hành lệnh thu hồi phụ tùng lỗi theo lô.');
+      const key = item.id || item.claimNo;
+      await api.post(`/api/p2/quality-claims/${encodeURIComponent(key)}/resolve`, { nextStatus: status });
+      flash?.(true, `Đã cập nhật khiếu nại ${item.claimCode || key} sang trạng thái: ${viStatus(status)}.`);
       await load();
     } catch (err) {
       flash?.(false, err.message);
@@ -887,9 +805,9 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
   async function quarantineRecall(item) {
     setBusy(true);
     try {
-      const key = item.recallNo || item.id;
+      const key = item.recallCode || item.id;
       await api.post(`/api/p2/recalls/${encodeURIComponent(key)}/quarantine`, {});
-      flash?.(true, `Đã cách ly toàn bộ tồn kho thuộc lô thu hồi ${item.lotNo || key}.`);
+      flash?.(true, `Đã cách ly toàn bộ tồn kho thuộc lô thu hồi ${item.affectedLotPattern || key}.`);
       await load();
     } catch (err) {
       flash?.(false, err.message);
@@ -927,11 +845,11 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
           </form>
           <DataTable
             columns={[
-              { key: 'claimNo', label: 'Mã khiếu nại', render: r => r.claimNo || `#${r.id}` },
-              { key: 'partSku', label: 'Mã phụ tùng' },
-              { key: 'lotNo', label: 'Số lô', render: r => r.lotNo || '—' },
-              { key: 'defectQty', label: 'SL lỗi', render: r => fmtNum(r.defectQty) },
-              { key: 'defectReason', label: 'Mô tả lỗi' },
+              { key: 'claimCode', label: 'Mã khiếu nại', render: r => r.claimCode || r.claimNo || `#${r.id}` },
+              { key: 'partCode', label: 'Mã phụ tùng', render: r => r.partCode || r.partSku },
+              { key: 'lotNumber', label: 'Số lô', render: r => r.lotNumber || r.lotNo || '—' },
+              { key: 'qtyAffected', label: 'SL lỗi', render: r => fmtNum(r.qtyAffected ?? r.defectQty) },
+              { key: 'defectCategory', label: 'Mô tả lỗi', render: r => r.defectCategory || r.defectReason || '—' },
               { key: 'status', label: 'Trạng thái', render: r => <StatusBadge status={r.status} /> },
               {
                 key: 'act',
@@ -952,33 +870,35 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
 
       {tab === 'recalls' && (
         <div className="card">
-          <h3>Thu hồi phụ tùng lỗi theo lô & Cách ly tồn kho</h3>
-          <form className="form-grid" style={{ marginBottom: 14 }} onSubmit={createRecall}>
-            <input placeholder="Mã phụ tùng" value={recallForm.partSku} onChange={e => setRecallForm(f => ({ ...f, partSku: e.target.value }))} />
-            <input placeholder="Số lô bị lỗi" value={recallForm.lotNo} onChange={e => setRecallForm(f => ({ ...f, lotNo: e.target.value }))} />
-            <select value={recallForm.severity} onChange={e => setRecallForm(f => ({ ...f, severity: e.target.value }))}>
-              <option value="Cao">Mức độ nghiêm trọng: Cao</option>
-              <option value="Trung bình">Mức độ nghiêm trọng: Trung bình</option>
-              <option value="Thấp">Mức độ nghiêm trọng: Thấp</option>
-            </select>
-            <input placeholder="Lý do thu hồi từ hãng" value={recallForm.reason} onChange={e => setRecallForm(f => ({ ...f, reason: e.target.value }))} />
-            <button type="submit" className="btn" disabled={busy}>+ Tạo lệnh thu hồi lô lỗi</button>
-          </form>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Chiến dịch Thu hồi phụ tùng lỗi theo lô & Kho cách ly</h3>
+              <div className="muted">Mở chi tiết chiến dịch để xem danh sách lô/kệ ảnh hưởng và thực hiện cách ly toàn bộ tồn kho lỗi.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/p2/recalls/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/p2/recalls/${encodeURIComponent(r.recallCode || r.id)}`)}
             columns={[
-              { key: 'recallNo', label: 'Mã thu hồi', render: r => r.recallNo || `#${r.id}` },
-              { key: 'partSku', label: 'Mã phụ tùng' },
-              { key: 'lotNo', label: 'Số lô lỗi' },
+              { key: 'recallCode', label: 'Mã thu hồi', render: r => <Link to={`/p2/recalls/${encodeURIComponent(r.recallCode || r.id)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.recallCode || `#${r.id}`}</Link> },
+              { key: 'partCode', label: 'Mã phụ tùng', render: r => r.partCode || r.partSku },
+              { key: 'affectedLotPattern', label: 'Mẫu lô lỗi', render: r => <span className="mono">{r.affectedLotPattern || r.lotNo}</span> },
               { key: 'severity', label: 'Mức độ', render: r => r.severity || 'Cao' },
-              { key: 'quarantinedQty', label: 'SL đã cách ly', render: r => fmtNum(r.quarantinedQty) },
-              { key: 'reason', label: 'Lý do thu hồi' },
+              { key: 'affectedQty', label: 'SL ảnh hưởng / Cách ly', render: r => `${fmtNum(r.affectedQty)} / ${fmtNum(r.quarantinedQty)}` },
+              { key: 'title', label: 'Tiêu đề chiến dịch', render: r => r.title || r.reason || '—' },
               { key: 'status', label: 'Trạng thái', render: r => <StatusBadge status={r.status} /> },
               {
                 key: 'act',
-                label: 'Cách ly kho',
-                render: r => r.status !== 'Quarantined' && r.status !== 'Closed'
-                  ? <button type="button" className="btn xs danger" disabled={busy} onClick={() => quarantineRecall(r)}>Cách ly tồn kho</button>
-                  : 'Đã cách ly',
+                label: 'Thao tác',
+                render: r => (
+                  <div className="row" style={{ gap: 6 }}>
+                    <button type="button" className="btn xs ghost" onClick={() => navigate(`/p2/recalls/${encodeURIComponent(r.recallCode || r.id)}`)}>Xem chi tiết</button>
+                    {r.status !== 'Quarantined' && r.status !== 'Closed'
+                      ? <button type="button" className="btn xs danger" disabled={busy} onClick={() => quarantineRecall(r)}>Cách ly tồn kho</button>
+                      : <span className="muted">Đã cách ly</span>}
+                  </div>
+                ),
               },
             ]}
             rows={recalls}
@@ -989,32 +909,39 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
 
       {tab === 'einvoices' && (
         <div className="card">
-          <h3>Danh sách Hóa đơn điện tử (TT78) đã phát hành</h3>
+          <div className="card-header">
+            <div>
+              <h3 className="card-title">Danh sách Hóa đơn điện tử (TT78 2.1.0) đã phát hành</h3>
+              <div className="muted">Mở chi tiết hóa đơn để kiểm định 8 tiêu chí XML TT78, xem mã XML ký số XAdES-BES & in PDF A4.</div>
+            </div>
+            <button type="button" className="btn" onClick={() => navigate('/p2/e-invoices/new')}>+ Tạo chứng từ mới</button>
+          </div>
           <DataTable
+            noRowDetail
+            onRowDoubleClick={(r) => navigate(`/p2/e-invoices/${encodeURIComponent(r.invoiceNo || r.id)}`)}
             columns={[
-              { key: 'invoiceNo', label: 'Số hóa đơn', render: r => r.invoiceNo || r.docNo || `#${r.id}` },
-              { key: 'invoiceSerial', label: 'Mẫu số / Ký hiệu', render: r => `${r.formNo || '1'}${r.invoiceSerial || ''}` || '—' },
-              { key: 'refDocNo', label: 'Chứng từ gốc', render: r => r.refDocNo || r.orderNo || '—' },
+              { key: 'invoiceNo', label: 'Số hóa đơn', render: r => <Link to={`/p2/e-invoices/${encodeURIComponent(r.invoiceNo || r.id)}`} className="mono" style={{ color: 'var(--brand)', fontWeight: 700, textDecoration: 'none' }}>{r.invoiceNo || `#${r.id}`}</Link> },
+              { key: 'invoiceSeries', label: 'Mẫu số / Ký hiệu', render: r => `${r.formNo || '1'}${r.invoiceSeries || r.invoiceSerial || ''}` || '—' },
               { key: 'buyerName', label: 'Khách hàng / Đại lý', render: r => r.buyerName || r.dealerName || r.dealerCode || '—' },
               { key: 'buyerTaxCode', label: 'Mã số thuế', render: r => r.buyerTaxCode || '—' },
-              { key: 'grandTotal', label: 'Tổng thanh toán', render: r => fmtMoney(r.grandTotal ?? r.totalAmount) },
+              { key: 'totalAmount', label: 'Tổng thanh toán', render: r => fmtMoney(r.totalAmount ?? r.grandTotal) },
+              { key: 'taxAuthorityCode', label: 'Mã CQT', render: r => <span className="mono">{r.taxAuthorityCode || '—'}</span> },
               { key: 'issuedAt', label: 'Ngày phát hành', render: r => fmtDate(r.issuedAt || r.createdAt) },
-              { key: 'status', label: 'Trạng thái', render: r => <StatusBadge status={r.status || 'Published'} /> },
+              { key: 'status', label: 'Trạng thái', render: r => <StatusBadge status={r.status || 'Accepted'} /> },
               {
                 key: 'act',
-                label: 'Tệp chuẩn TT78',
+                label: 'Thao tác',
                 render: r => (
-                  <button
-                    type="button"
-                    className="btn xs ghost"
-                    onClick={() => {
-                      const docNo = r.refDocNo || r.orderNo || r.invoiceNo || r.docNo;
-                      const docType = r.docType || 'b2b';
-                      window.open(`/api/v1/invoices/tt78/${encodeURIComponent(docType)}/${encodeURIComponent(docNo)}/xml`, '_blank', 'noopener,noreferrer');
-                    }}
-                  >
-                    Xem XML TT78
-                  </button>
+                  <div className="row" style={{ gap: 6 }}>
+                    <button type="button" className="btn xs ghost" onClick={() => navigate(`/p2/e-invoices/${encodeURIComponent(r.invoiceNo || r.id)}`)}>Xem chi tiết & XML</button>
+                    <button
+                      type="button"
+                      className="btn xs"
+                      onClick={() => openVinaPdfPreview(`/api/v1/export/einvoices/${encodeURIComponent(r.invoiceNo || r.id)}/slip.pdf`, `HĐĐT TT78 · ${r.invoiceNo}`, `hddt-${r.invoiceNo}.pdf`, { revokeOnClose: false })}
+                    >
+                      In A4
+                    </button>
+                  </div>
                 ),
               },
             ]}

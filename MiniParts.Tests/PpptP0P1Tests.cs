@@ -245,4 +245,62 @@ public class PpptP0P1Tests
             await pppt.ReopenInventoryPeriodAsync(curYm);
         }
     }
+
+    [Fact]
+    public async Task Wave1_FullPageMultiLineDetailAndCreate_AllPpptAndP2Documents()
+    {
+        var (db, tenant, actor, ledger, _, _, _, pppt, exp, conn) = await NewEnvAsync();
+        using (conn)
+        {
+            var p2 = new P2EnterpriseService(db, tenant, actor, ledger);
+            actor.Roles = ["Admin", "ChiefAccountant", "SalesManager", "WarehouseManager", "PurchasingManager"];
+
+            // 1. Multi-line PriceChangeRequest create + detail
+            var rpc = J(await pppt.CreatePriceChangeRequestAsync(new CreatePriceChangeReqDto(
+                "PL-DEALER-TIER1", "DEALER_B2B", DateTime.Now, "Cập nhật giá đa dòng Wave 1",
+                [new PriceChangeLineDto("PT-OIL-5W30", 480_000m, 10), new PriceChangeLineDto("PT-FILTER-OIL", 140_000m, 8)])));
+            var rpcNo = rpc.GetProperty("RequestNo").GetString()!;
+            var rpcDetail = J(await pppt.GetPriceChangeRequestAsync(rpcNo));
+            Assert.Equal(2, rpcDetail.GetProperty("lines").GetArrayLength());
+
+            // 2. Multi-line PriceQuoteRequest detail (seeded RPP-2603-001)
+            var rppDetail = J(await pppt.GetPriceQuoteRequestAsync("RPP-2603-001"));
+            Assert.Equal(3, rppDetail.GetProperty("lines").GetArrayLength());
+            Assert.Equal("Level1Approved", rppDetail.GetProperty("request").GetProperty("Status").GetString());
+
+            // 3. PurchaseInvoice 3-way match detail (seeded PINV-2603-001)
+            var pinvDetail = J(await pppt.GetPurchaseInvoiceAsync("PINV-2603-001"));
+            Assert.Equal(2, pinvDetail.GetProperty("lines").GetArrayLength());
+            Assert.Equal(2, pinvDetail.GetProperty("threeWaySummary").GetProperty("matchedLineCount").GetInt32());
+
+            // 4. Quotation & SalesInvoice detail (seeded)
+            var qteDetail = J(await pppt.GetQuotationAsync("QTE-2603-001"));
+            Assert.Equal(2, qteDetail.GetProperty("lines").GetArrayLength());
+
+            var sinvDetail = J(await pppt.GetSalesInvoiceAsync("SINV-2603-001"));
+            Assert.Equal("SINV-2603-001", sinvDetail.GetProperty("invoice").GetProperty("InvoiceNo").GetString());
+            Assert.True(sinvDetail.GetProperty("lines").GetArrayLength() >= 2);
+
+            // 5. P2 ImportShipment, RecallCampaign, and multi-line TT78 E-Invoice detail + A4 PDF
+            var shDetail = J(await p2.GetImportShipmentDetailByKeyAsync("ASN-2603-001"));
+            Assert.Equal(2, shDetail.GetProperty("lines").GetArrayLength());
+
+            var rclDetail = J(await p2.GetRecallCampaignDetailAsync("RCL-2603-001"));
+            Assert.Equal("RCL-2603-001", rclDetail.GetProperty("campaign").GetProperty("RecallCode").GetString());
+
+            var einv = await p2.IssueEInvoiceAsync(new CreateIssuedEInvoiceDto(
+                null, null, "Đại lý 3S Miền Trung", "0401234502", "Đà Nẵng", 0m, 0m, "1", "C26TPT", true,
+                [
+                    new CreateIssuedEInvoiceLineDto("PT-OIL-5W30", "Dầu động cơ 5W30", "Chai", 5, 450_000m, 10),
+                    new CreateIssuedEInvoiceLineDto("PT-FILTER-OIL", "Lọc dầu chính hãng", "Cái", 10, 125_000m, 8)
+                ]));
+            var einvDetail = J(await p2.GetIssuedEInvoiceDetailAsync(einv.InvoiceNo));
+            Assert.Equal(2, einvDetail.GetProperty("lines").GetArrayLength());
+            Assert.True(einvDetail.GetProperty("passedAll").GetBoolean());
+
+            var pdfEinv = await exp.ExportEInvoiceSlipPdfAsync(einv.InvoiceNo);
+            Assert.NotNull(pdfEinv);
+            Assert.StartsWith("%PDF-", Encoding.ASCII.GetString(pdfEinv!, 0, 5));
+        }
+    }
 }

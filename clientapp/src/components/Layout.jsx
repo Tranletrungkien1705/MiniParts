@@ -162,7 +162,14 @@ export function Layout({
   const [exportBusy, setExportBusy] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState(localStorage.getItem('miniparts_apikey') || 'demo-parts');
 
-  const currentItem = ALL_ITEMS.find((it) => it.path === location.pathname) || ALL_ITEMS[0];
+  const currentItem = ALL_ITEMS.find((it) => it.path === location.pathname)
+    || (location.pathname.startsWith('/pppt/price-') ? ALL_ITEMS.find((it) => it.path === '/pppt/pricing-requests') : null)
+    || (location.pathname.startsWith('/pppt/stock-out') || location.pathname.startsWith('/pppt/shipping-notes') ? ALL_ITEMS.find((it) => it.path === '/pppt/warehouse-shipping') : null)
+    || (location.pathname.startsWith('/pppt/purchase-invoices') ? ALL_ITEMS.find((it) => it.path === '/pppt/purchase-invoices') : null)
+    || (location.pathname.startsWith('/pppt/quotations') || location.pathname.startsWith('/pppt/sales-invoices') ? ALL_ITEMS.find((it) => it.path === '/pppt/quotations-ar') : null)
+    || (location.pathname.startsWith('/p2/import-logistics') ? ALL_ITEMS.find((it) => it.path === '/p2/import-logistics') : null)
+    || (location.pathname.startsWith('/p2/recalls') || location.pathname.startsWith('/p2/e-invoices') ? ALL_ITEMS.find((it) => it.path === '/p2/quality-recall') : null)
+    || ALL_ITEMS[0];
   const [openGroups, setOpenGroups] = useState({}); // mặc định đóng hết các nhóm
 
   useEffect(() => {

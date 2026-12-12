@@ -166,6 +166,14 @@ public sealed record VinOemSearchResultDto(
     IReadOnlyList<VinOemPartHitDto> MatchedParts,
     IReadOnlyList<PartSupersession> Supersessions);
 
+public sealed record CreateIssuedEInvoiceLineDto(
+    string PartSku,
+    string PartName,
+    string Unit,
+    int Qty,
+    decimal UnitPrice,
+    int VatRate = 8);
+
 public sealed record CreateIssuedEInvoiceDto(
     long? SalesInvoiceId,
     long? B2BOrderId,
@@ -176,7 +184,8 @@ public sealed record CreateIssuedEInvoiceDto(
     decimal VatAmount,
     string? FormNo = null,
     string? InvoiceSeries = null,
-    bool AutoSign = true);
+    bool AutoSign = true,
+    IReadOnlyList<CreateIssuedEInvoiceLineDto>? Lines = null);
 
 // =====================================================================
 // SERVICE INTERFACE
@@ -187,6 +196,7 @@ public interface IP2EnterpriseService
     // 1. ImportShipment & Landed Cost
     Task<IReadOnlyList<ImportShipmentDetailDto>> ListImportShipmentsAsync(string? status = null, CancellationToken ct = default);
     Task<ImportShipmentDetailDto?> GetImportShipmentAsync(long shipmentId, CancellationToken ct = default);
+    Task<object?> GetImportShipmentDetailByKeyAsync(string key, CancellationToken ct = default);
     Task<ImportShipmentDetailDto> CreateImportShipmentAsync(CreateImportShipmentDto dto, CancellationToken ct = default);
     Task<ImportShipmentDetailDto> UpdateImportShipmentStatusAsync(long shipmentId, UpdateImportShipmentStatusDto dto, CancellationToken ct = default);
     Task<LandedCostAllocationResultDto> AllocateLandedCostAsync(long shipmentId, CancellationToken ct = default);
@@ -212,6 +222,7 @@ public interface IP2EnterpriseService
     Task<PartQualityClaim> TransitionQualityClaimAsync(long claimId, TransitionQualityClaimDto dto, CancellationToken ct = default);
     Task<bool> DeleteQualityClaimAsync(long claimId, CancellationToken ct = default);
     Task<IReadOnlyList<PartRecallCampaign>> ListRecallCampaignsAsync(string? status = null, CancellationToken ct = default);
+    Task<object?> GetRecallCampaignDetailAsync(string key, CancellationToken ct = default);
     Task<PartRecallCampaign> CreateRecallCampaignAsync(CreateRecallCampaignDto dto, CancellationToken ct = default);
     Task<RecallQuarantineResultDto> QuarantineAffectedStockAsync(long recallId, CancellationToken ct = default);
     Task<ExpiryCheckResultDto> CheckExpiryBlockedAsync(long partId, string lotNumber, CancellationToken ct = default);
@@ -224,6 +235,7 @@ public interface IP2EnterpriseService
 
     // 6. Issued TT78 E-Invoice (DB-persisted)
     Task<IReadOnlyList<IssuedEInvoice>> ListIssuedEInvoicesAsync(string? status = null, CancellationToken ct = default);
+    Task<object?> GetIssuedEInvoiceDetailAsync(string key, CancellationToken ct = default);
     Task<IssuedEInvoice> IssueEInvoiceAsync(CreateIssuedEInvoiceDto dto, CancellationToken ct = default);
     Task<IssuedEInvoice> CancelIssuedEInvoiceAsync(long id, string? reason = null, CancellationToken ct = default);
 }
@@ -290,6 +302,31 @@ public sealed class P2EnterpriseService(
             .ToListAsync(ct);
 
         return new ImportShipmentDetailDto(shipment, lines);
+    }
+
+    public async Task<object?> GetImportShipmentDetailByKeyAsync(string key, CancellationToken ct = default)
+    {
+        var k = key.Trim();
+        ImportShipment? shipment = null;
+        if (long.TryParse(k, out var id))
+            shipment = await db.ImportShipments.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == tenant.OrgId && x.Id == id, ct);
+        shipment ??= await db.ImportShipments.AsNoTracking().FirstOrDefaultAsync(x => x.TenantId == tenant.OrgId && x.ShipmentCode == k, ct);
+        if (shipment is null) return null;
+
+        var lines = await db.ImportShipmentLines.AsNoTracking()
+            .Where(l => l.TenantId == tenant.OrgId && l.ShipmentId == shipment.Id)
+            .OrderBy(l => l.Id)
+            .ToListAsync(ct);
+        var supplier = await db.Suppliers.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.OrgId == tenant.OrgId && s.Id == shipment.SupplierId, ct);
+        var po = shipment.PurchaseOrderId.HasValue
+            ? await db.PurchaseOrders.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == tenant.OrgId && p.Id == shipment.PurchaseOrderId.Value, ct)
+            : null;
+        var journals = await db.InventoryJournalEntries.AsNoTracking()
+            .Where(j => j.OrgId == tenant.OrgId && j.RefNo == shipment.ShipmentCode)
+            .OrderByDescending(j => j.PostedAt)
+            .ToListAsync(ct);
+        return new { shipment, lines, supplier, po, journals };
     }
 
     public async Task<ImportShipmentDetailDto> CreateImportShipmentAsync(CreateImportShipmentDto dto, CancellationToken ct = default)
@@ -1290,6 +1327,35 @@ public sealed class P2EnterpriseService(
         return await q.OrderByDescending(r => r.IssuedDate).ToListAsync(ct);
     }
 
+    public async Task<object?> GetRecallCampaignDetailAsync(string key, CancellationToken ct = default)
+    {
+        var k = key.Trim();
+        PartRecallCampaign? campaign = null;
+        if (long.TryParse(k, out var id))
+            campaign = await db.PartRecallCampaigns.AsNoTracking().FirstOrDefaultAsync(r => r.TenantId == tenant.OrgId && r.Id == id, ct);
+        campaign ??= await db.PartRecallCampaigns.AsNoTracking().FirstOrDefaultAsync(r => r.TenantId == tenant.OrgId && r.RecallCode == k, ct);
+        if (campaign is null) return null;
+
+        var part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == tenant.OrgId && p.Id == campaign.PartId, ct);
+        var allBins = await db.PartBinBalances.AsNoTracking()
+            .Where(b => b.OrgId == tenant.OrgId && b.PartSku == campaign.PartCode && b.QtyOnHand > 0)
+            .ToListAsync(ct);
+        var affectedBins = allBins.Where(b => MatchesLotPattern(b.LotNo, campaign.AffectedLotPattern)).ToList();
+        var allLots = await db.PartLots.AsNoTracking()
+            .Where(l => l.OrgId == tenant.OrgId && l.PartSku == campaign.PartCode)
+            .ToListAsync(ct);
+        var affectedLots = allLots.Where(l => MatchesLotPattern(l.LotNo, campaign.AffectedLotPattern)).ToList();
+        var movements = await db.StockMovements.AsNoTracking()
+            .Where(m => m.OrgId == tenant.OrgId && m.RefNo == campaign.RecallCode)
+            .OrderByDescending(m => m.At)
+            .ToListAsync(ct);
+        var quarantineWarehouse = campaign.QuarantineWarehouseId.HasValue
+            ? await db.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.OrgId == tenant.OrgId && w.Id == campaign.QuarantineWarehouseId.Value, ct)
+            : await db.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.OrgId == tenant.OrgId && w.WarehouseType == "Quarantine", ct);
+
+        return new { campaign, part, affectedBins, affectedLots, movements, quarantineWarehouse };
+    }
+
     public async Task<PartRecallCampaign> CreateRecallCampaignAsync(CreateRecallCampaignDto dto, CancellationToken ct = default)
     {
         actor.EnsureRole("Khởi tạo chiến dịch thu hồi phụ tùng theo lô", "WarehouseManager", "PurchasingManager");
@@ -1684,6 +1750,123 @@ public sealed class P2EnterpriseService(
         return await q.OrderByDescending(e => e.IssuedAt).ToListAsync(ct);
     }
 
+    public async Task<object?> GetIssuedEInvoiceDetailAsync(string key, CancellationToken ct = default)
+    {
+        var k = key.Trim();
+        IssuedEInvoice? inv = null;
+        if (long.TryParse(k, out var id))
+            inv = await db.IssuedEInvoices.AsNoTracking().FirstOrDefaultAsync(e => e.TenantId == tenant.OrgId && e.Id == id, ct);
+        inv ??= await db.IssuedEInvoices.AsNoTracking().FirstOrDefaultAsync(e => e.TenantId == tenant.OrgId && e.InvoiceNo == k, ct);
+        if (inv is null) return null;
+
+        var cert = inv.OrgCertId.HasValue
+            ? await db.OrgDigitalCerts.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == tenant.OrgId && c.Id == inv.OrgCertId.Value, ct)
+            : await db.OrgDigitalCerts.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == tenant.OrgId && c.IsDefault, ct);
+        var config = inv.EInvoiceConfigId.HasValue
+            ? await db.EInvoiceSysConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == tenant.OrgId && c.Id == inv.EInvoiceConfigId.Value, ct)
+            : await db.EInvoiceSysConfigs.AsNoTracking().FirstOrDefaultAsync(c => c.OrgId == tenant.OrgId, ct);
+        var salesInvoice = inv.SalesInvoiceId.HasValue
+            ? await db.SalesInvoices.AsNoTracking().FirstOrDefaultAsync(s => s.OrgId == tenant.OrgId && s.Id == inv.SalesInvoiceId.Value, ct)
+            : null;
+        var order = inv.B2BOrderId.HasValue
+            ? await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.OrgId == tenant.OrgId && o.Id == inv.B2BOrderId.Value, ct)
+            : (salesInvoice is not null ? await db.Orders.AsNoTracking().FirstOrDefaultAsync(o => o.OrgId == tenant.OrgId && o.OrderNo == salesInvoice.OrderNo, ct) : null);
+
+        var parsedLines = ParseXmlInvoiceLines(inv.XmlPayload);
+        if (parsedLines.Count == 0 && order is not null)
+        {
+            var ol = await db.OrderLines.AsNoTracking().Where(l => l.OrgId == tenant.OrgId && l.OrderId == order.Id).ToListAsync(ct);
+            parsedLines = ol.Select((x, idx) => (object)new
+            {
+                stt = idx + 1,
+                partSku = x.Sku,
+                partName = x.Name,
+                unit = "Cái",
+                qty = x.Qty,
+                unitPrice = x.UnitPrice,
+                lineTotal = x.LineTotal,
+                vatRate = "8%"
+            }).ToList();
+        }
+
+        var (xmlChecks, passedAll) = InspectTt78Xml(inv.XmlPayload, inv.FormNo, inv.InvoiceSeries);
+        return new
+        {
+            invoice = inv,
+            lines = parsedLines,
+            xmlChecks,
+            passedAll,
+            cert,
+            config,
+            salesInvoice,
+            order
+        };
+    }
+
+    private static List<object> ParseXmlInvoiceLines(string? xml)
+    {
+        var list = new List<object>();
+        if (string.IsNullOrWhiteSpace(xml)) return list;
+        try
+        {
+            var doc = System.Xml.Linq.XDocument.Parse(xml);
+            var nodes = doc.Descendants("HHDVu").ToList();
+            int idx = 1;
+            foreach (var n in nodes)
+            {
+                decimal.TryParse(n.Element("SLuong")?.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var qty);
+                decimal.TryParse(n.Element("DGia")?.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var price);
+                decimal.TryParse(n.Element("ThTien")?.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var total);
+                list.Add(new
+                {
+                    stt = int.TryParse(n.Element("STT")?.Value, out var s) ? s : idx,
+                    partSku = n.Element("MHHDVu")?.Value ?? "",
+                    partName = n.Element("THHDVu")?.Value ?? "",
+                    unit = n.Element("DVTinh")?.Value ?? "Cái",
+                    qty,
+                    unitPrice = price,
+                    lineTotal = total,
+                    vatRate = n.Element("TSuat")?.Value ?? "8%"
+                });
+                idx++;
+            }
+        }
+        catch { }
+        return list;
+    }
+
+    private static (List<object> Checks, bool PassedAll) InspectTt78Xml(string? xml, string expectedFormNo, string expectedSeries)
+    {
+        var results = new List<(string Name, bool Ok)>();
+        System.Xml.Linq.XDocument? doc = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(xml))
+                doc = System.Xml.Linq.XDocument.Parse(xml);
+            results.Add(("Cấu trúc XML hợp lệ (<HDon>)", doc?.Root?.Name.LocalName == "HDon"));
+        }
+        catch
+        {
+            results.Add(("Cấu trúc XML hợp lệ (<HDon>)", false));
+        }
+
+        var dl = doc?.Root?.Element("DLHDon");
+        var tt = dl?.Element("TTChung");
+        var nd = dl?.Element("NDHDon");
+        var pban = tt?.Element("PBan")?.Value.Trim() ?? "";
+        results.Add(("Phiên bản chuẩn Thông tư 78 (<PBan> 2.1.0/2.0.1)", pban is "2.1.0" or "2.0.1"));
+        results.Add(("Mẫu số & Ký hiệu (<KHMSHDon>/<KHHDon>)", !string.IsNullOrWhiteSpace(tt?.Element("KHMSHDon")?.Value) && !string.IsNullOrWhiteSpace(tt?.Element("KHHDon")?.Value)));
+        results.Add(("Thông tin Bên bán (<NBan>/<MST>)", !string.IsNullOrWhiteSpace(nd?.Element("NBan")?.Element("Ten")?.Value) && !string.IsNullOrWhiteSpace(nd?.Element("NBan")?.Element("MST")?.Value)));
+        results.Add(("Thông tin Bên mua (<NMua>/<MST>)", !string.IsNullOrWhiteSpace(nd?.Element("NMua")?.Element("Ten")?.Value)));
+        results.Add(("Chi tiết hàng hóa dịch vụ (<DSHHDVu>/<HHDVu>)", nd?.Element("DSHHDVu")?.Elements("HHDVu").Any() == true));
+        results.Add(("Tổng tiền thanh toán & Bằng chữ (<TToan>)", !string.IsNullOrWhiteSpace(nd?.Element("TToan")?.Element("TgTTTBSo")?.Value)));
+        var hasSig = doc?.Root?.Element("DSCKS")?.Descendants("DigestValue").Any(x => !string.IsNullOrWhiteSpace(x.Value)) == true;
+        results.Add(("Chữ ký số XAdES-BES (<DSCKS>/<DigestValue>)", hasSig));
+
+        var checks = results.Select(r => (object)new { name = r.Name, ok = r.Ok }).ToList();
+        return (checks, results.All(r => r.Ok));
+    }
+
     public async Task<IssuedEInvoice> IssueEInvoiceAsync(CreateIssuedEInvoiceDto dto, CancellationToken ct = default)
     {
         actor.EnsureRole("Phát hành hóa đơn điện tử TT78", "ChiefAccountant", "SalesManager");
@@ -1703,45 +1886,113 @@ public sealed class P2EnterpriseService(
         var formNo = string.IsNullOrWhiteSpace(dto.FormNo) ? (cfg?.InvoiceFormNo ?? "1") : dto.FormNo.Trim();
         var series = string.IsNullOrWhiteSpace(dto.InvoiceSeries) ? (cfg?.InvoiceSerial ?? "C26TPT") : dto.InvoiceSeries.Trim();
         var invNo = await ledger.NextSequenceAsync("EINV", ct: ct);
-        var total = Math.Round(dto.Subtotal + dto.VatAmount, 0);
+
+        decimal subtotal = dto.Subtotal;
+        decimal vatAmount = dto.VatAmount;
+        var sbLines = new StringBuilder();
+        if (dto.Lines is { Count: > 0 })
+        {
+            subtotal = 0m;
+            vatAmount = 0m;
+            int stt = 1;
+            foreach (var l in dto.Lines)
+            {
+                var qty = Math.Max(1, l.Qty);
+                var lineSub = Math.Round(qty * l.UnitPrice, 0);
+                var lineVat = Math.Round(lineSub * l.VatRate / 100m, 0);
+                subtotal += lineSub;
+                vatAmount += lineVat;
+                sbLines.AppendLine($"""
+                        <HHDVu>
+                          <TChat>1</TChat>
+                          <STT>{stt++}</STT>
+                          <MHHDVu>{System.Security.SecurityElement.Escape(l.PartSku.Trim())}</MHHDVu>
+                          <THHDVu>{System.Security.SecurityElement.Escape(l.PartName.Trim())}</THHDVu>
+                          <DVTinh>{System.Security.SecurityElement.Escape(string.IsNullOrWhiteSpace(l.Unit) ? "Cái" : l.Unit.Trim())}</DVTinh>
+                          <SLuong>{qty}</SLuong>
+                          <DGia>{l.UnitPrice:0}</DGia>
+                          <ThTien>{lineSub:0}</ThTien>
+                          <TSuat>{l.VatRate}%</TSuat>
+                        </HHDVu>
+                """);
+            }
+        }
+        else
+        {
+            sbLines.AppendLine($"""
+                    <HHDVu>
+                      <TChat>1</TChat>
+                      <STT>1</STT>
+                      <MHHDVu>PT-TONGHOP</MHHDVu>
+                      <THHDVu>Phụ tùng chính hãng theo chứng từ</THHDVu>
+                      <DVTinh>Lô</DVTinh>
+                      <SLuong>1</SLuong>
+                      <DGia>{subtotal:0}</DGia>
+                      <ThTien>{subtotal:0}</ThTien>
+                      <TSuat>8%</TSuat>
+                    </HHDVu>
+            """);
+        }
+
+        var total = Math.Round(subtotal + vatAmount, 0);
         var nowUtc = DateTime.UtcNow;
+        var preHash = SHA256.HashData(Encoding.UTF8.GetBytes($"{invNo}|{series}|{subtotal:0}|{vatAmount:0}|{total:0}|{cert?.SerialNumber ?? "NO-CERT"}"));
+        var sha256Hex = Convert.ToHexString(preHash);
+        var digestBase64 = Convert.ToBase64String(preHash);
+        var cqtCode = dto.AutoSign ? $"M1-{nowUtc:yy}-{series}-{sha256Hex[..12]}" : "";
 
         var xml = $"""
             <?xml version="1.0" encoding="utf-8"?>
             <HDon>
-              <DLHDon>
+              <DLHDon Id="HDon-{invNo}">
                 <TTChung>
-                  <PBan>2.0.1</PBan>
+                  <PBan>2.1.0</PBan>
                   <THDon>HÓA ĐƠN GIÁ TRỊ GIA TĂNG</THDon>
                   <KHMSHDon>{formNo}</KHMSHDon>
                   <KHHDon>{series}</KHHDon>
                   <SHDon>{invNo}</SHDon>
                   <NLap>{nowUtc:yyyy-MM-dd}</NLap>
                   <DVTTe>VND</DVTTe>
+                  <TGia>1</TGia>
                 </TTChung>
                 <NDHDon>
                   <NBan>
-                    <Ten>{System.Security.SecurityElement.Escape(cfg?.SellerName ?? "Công ty Phân phối Phụ tùng VinaCore")}</Ten>
+                    <Ten>{System.Security.SecurityElement.Escape(cfg?.SellerName ?? "Công ty Phân phối Phụ tùng Chính hãng VinaCore")}</Ten>
                     <MST>{System.Security.SecurityElement.Escape(cfg?.SellerTaxCode ?? "0108123499")}</MST>
+                    <DChi>{System.Security.SecurityElement.Escape(cfg?.SellerAddress ?? "KCN Bắc Thăng Long, Đông Anh, Hà Nội")}</DChi>
                   </NBan>
                   <NMua>
                     <Ten>{System.Security.SecurityElement.Escape(dto.BuyerName.Trim())}</Ten>
                     <MST>{System.Security.SecurityElement.Escape((dto.BuyerTaxCode ?? "").Trim())}</MST>
                     <DChi>{System.Security.SecurityElement.Escape((dto.BuyerAddress ?? "").Trim())}</DChi>
                   </NMua>
+                  <DSHHDVu>
+            {sbLines.ToString().TrimEnd()}
+                  </DSHHDVu>
                   <TToan>
-                    <TgTCThue>{dto.Subtotal:0}</TgTCThue>
-                    <TgTThue>{dto.VatAmount:0}</TgTThue>
+                    <TgTCThue>{subtotal:0}</TgTCThue>
+                    <TgTThue>{vatAmount:0}</TgTThue>
                     <TgTTTBSo>{total:0}</TgTTTBSo>
+                    <TgTTTBChu>{total:N0} đồng chẵn</TgTTTBChu>
                   </TToan>
                 </NDHDon>
               </DLHDon>
+              <DSCKS>
+                <NBan>
+                  <Signature Id="Sig-XAdES-BES">
+                    <SignedInfo>
+                      <DigestMethod>http://www.w3.org/2001/04/xmlenc#sha256</DigestMethod>
+                      <DigestValue>{digestBase64}</DigestValue>
+                      <SigningCertificate>
+                        <SerialNumber>{System.Security.SecurityElement.Escape(cert?.SerialNumber ?? "540108123499002026A1")}</SerialNumber>
+                        <IssuerCA>{System.Security.SecurityElement.Escape(cert?.IssuerCa ?? "VNPT-CA")}</IssuerCA>
+                      </SigningCertificate>
+                    </SignedInfo>
+                  </Signature>
+                </NBan>
+              </DSCKS>
             </HDon>
             """;
-
-        var hashBytes = SHA256.HashData(Encoding.UTF8.GetBytes(xml + "|" + (cert?.SerialNumber ?? "NO-CERT")));
-        var sha256Hex = Convert.ToHexString(hashBytes);
-        var cqtCode = dto.AutoSign ? $"M1-{nowUtc:yy}-{series}-{sha256Hex[..12]}" : "";
 
         var einv = new IssuedEInvoice
         {
@@ -1756,8 +2007,8 @@ public sealed class P2EnterpriseService(
             BuyerAddress = (dto.BuyerAddress ?? "").Trim(),
             OrgCertId = cert?.Id,
             EInvoiceConfigId = cfg?.Id,
-            Subtotal = dto.Subtotal,
-            VatAmount = dto.VatAmount,
+            Subtotal = subtotal,
+            VatAmount = vatAmount,
             TotalAmount = total,
             TaxAuthorityCode = cqtCode,
             Status = dto.AutoSign ? "Accepted" : "Draft",
