@@ -59,7 +59,7 @@ function AppInner() {
   }, []);
 
   const startSsoLogin = useCallback(() => {
-    const returnTo = `${window.location.pathname}${window.location.search}`;
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const base = session?.ssoLoginUrl || '/api/auth/sso/login';
     window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`);
   }, [session?.ssoLoginUrl]);
@@ -99,16 +99,42 @@ function AppInner() {
       setSsoError(ssoErr);
       flash(false, `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng bấm Đăng nhập MiniSSO để thử lại.`);
       params.delete('sso_error');
-      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
+      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`;
       window.history.replaceState({}, '', clean);
     }
   }, [flash]);
 
+  const ssoRetrying = Boolean(
+    ssoError &&
+      (() => {
+        try {
+          return sessionStorage.getItem('vc_sso_retried') !== '1';
+        } catch {
+          return false;
+        }
+      })()
+  );
+
   // Auto-redirect directly to centralized MiniSSO Login when unauthenticated (ZERO sidebar menu, ZERO login popup)
   useEffect(() => {
-    if (session.checked && !session.authenticated && !ssoError) {
-      startSsoLogin();
+    if (session.authenticated) {
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      return;
     }
+    if (!session.checked) return;
+    if (!ssoError) {
+      startSsoLogin();
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('vc_sso_retried') !== '1') {
+        const t = setTimeout(() => {
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          startSsoLogin();
+        }, 1200);
+        return () => clearTimeout(t);
+      }
+    } catch {}
   }, [session.checked, session.authenticated, ssoError, startSsoLogin]);
 
   // Clear previous screen's export config & subbar actions whenever route changes
@@ -192,7 +218,7 @@ function AppInner() {
   };
 
   // Full-page unauthenticated gate: NEVER show sidebar menu or login popup before authenticating
-  if (!session.checked || (!session.authenticated && !ssoError)) {
+  if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
       <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 20 }}>
         <div className="card" style={{ maxWidth: 420, width: '100%', textAlign: 'center', padding: 28, margin: 0 }}>
@@ -217,11 +243,8 @@ function AppInner() {
           </p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
             <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 210 }}>
-              Đăng nhập tập trung qua MiniSSO
+              Đăng nhập qua MiniSSO
             </button>
-            <a href={session.ssoRegisterUrl || '#'} className="btn ghost" style={{ textDecoration: 'none' }}>
-              Đăng ký tài khoản mới
-            </a>
           </div>
         </div>
       </div>
