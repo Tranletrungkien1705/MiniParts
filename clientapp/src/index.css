@@ -262,3 +262,13 @@ tbody tr.clickable:hover { background: #ecfdf5; }
 .pw-field { position: relative; display: block; }
 .pw-field input { padding-right: 40px; }
 .pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 32px; border: none; background: transparent; cursor: pointer; font-size: 16px; line-height: 1; }
+
+/* VinaCore Zero-Overflow Responsive Guard (feat-006) */
+html, body, #root, .vsky-shell, .vsky-main, .content-body, .wrap {
+  max-width: 100%;
+  overflow-x: clip;
+}
+.table-scroll, .vc-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
