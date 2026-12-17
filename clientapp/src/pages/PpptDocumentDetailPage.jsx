@@ -910,17 +910,27 @@ export function PpptDocumentDetailPage({ namespace, mode, setSubbarActions, setP
                   </div>
                   <div>
                     <label>Đơn mua hàng (PO)</label>
-                    <input list="po-datalist" required value={header.poNo || ''} onChange={(e) => setHeader((h) => ({ ...h, poNo: e.target.value }))} />
-                    <datalist id="po-datalist">
-                      {pos.map((po) => <option key={po.poNo} value={po.poNo}>{po.supplierName}</option>)}
-                    </datalist>
+                    <select required value={header.poNo || ''} onChange={(e) => setHeader((h) => ({ ...h, poNo: e.target.value }))}>
+                      <option value="">-- Chọn đơn mua hàng (PO) --</option>
+                      {pos.map((po) => (
+                        <option key={po.poNo} value={po.poNo}>{po.poNo}{po.supplierName ? ` · ${po.supplierName}` : ''}</option>
+                      ))}
+                      {header.poNo && !pos.some((po) => po.poNo === header.poNo) && (
+                        <option value={header.poNo}>{header.poNo}</option>
+                      )}
+                    </select>
                   </div>
                   <div>
                     <label>Phiếu nhập kho đã ghi sổ (GRN)</label>
-                    <input list="grn-datalist" required value={header.grnNo || ''} onChange={(e) => setHeader((h) => ({ ...h, grnNo: e.target.value }))} />
-                    <datalist id="grn-datalist">
-                      {grns.map((g) => <option key={g.grnNo} value={g.grnNo}>{g.poNo} · {viStatus(g.status)}</option>)}
-                    </datalist>
+                    <select required value={header.grnNo || ''} onChange={(e) => setHeader((h) => ({ ...h, grnNo: e.target.value }))}>
+                      <option value="">-- Chọn phiếu nhập kho (GRN) --</option>
+                      {grns.map((g) => (
+                        <option key={g.grnNo} value={g.grnNo}>{g.grnNo}{g.poNo ? ` · ${g.poNo}` : ''} · {viStatus(g.status)}</option>
+                      ))}
+                      {header.grnNo && !grns.some((g) => g.grnNo === header.grnNo) && (
+                        <option value={header.grnNo}>{header.grnNo}</option>
+                      )}
+                    </select>
                   </div>
                   <div>
                     <label>Ngày hóa đơn</label>
@@ -1012,10 +1022,15 @@ export function PpptDocumentDetailPage({ namespace, mode, setSubbarActions, setP
                   </div>
                   <div>
                     <label>Đơn mua hàng liên kết (tùy chọn)</label>
-                    <input list="po-imp-list" value={header.poNo || ''} onChange={(e) => setHeader((h) => ({ ...h, poNo: e.target.value }))} />
-                    <datalist id="po-imp-list">
-                      {pos.map((po) => <option key={po.poNo} value={po.poNo}>{po.supplierName}</option>)}
-                    </datalist>
+                    <select value={header.poNo || ''} onChange={(e) => setHeader((h) => ({ ...h, poNo: e.target.value }))}>
+                      <option value="">-- Không liên kết PO --</option>
+                      {pos.map((po) => (
+                        <option key={po.poNo} value={po.poNo}>{po.poNo}{po.supplierName ? ` · ${po.supplierName}` : ''}</option>
+                      ))}
+                      {header.poNo && !pos.some((po) => po.poNo === header.poNo) && (
+                        <option value={header.poNo}>{header.poNo}</option>
+                      )}
+                    </select>
                   </div>
                   <div>
                     <label>Số vận đơn (Bill of Lading)</label>
