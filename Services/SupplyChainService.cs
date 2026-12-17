@@ -128,7 +128,7 @@ public sealed class SupplyChainService(
             var k = q.Trim().ToLower();
             query = query.Where(x => x.Code.ToLower().Contains(k) || x.Name.ToLower().Contains(k));
         }
-        var items = await query.OrderBy(x => x.Code).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.Code).ToListAsync();
         var skuCounts = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org).GroupBy(p => p.Category)
             .Select(g => new { Category = g.Key, Count = g.Count(), TotalUnits = g.Sum(p => p.StockQty) }).ToDictionaryAsync(x => x.Category);
         return new
@@ -191,7 +191,7 @@ public sealed class SupplyChainService(
             var k = q.Trim().ToLower();
             query = query.Where(x => x.Code.ToLower().Contains(k) || x.Name.ToLower().Contains(k) || (x.Province != null && x.Province.ToLower().Contains(k)));
         }
-        var items = await query.OrderBy(x => x.Code).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.Code).ToListAsync();
         var binCounts = await db.WarehouseBins.AsNoTracking().Where(b => b.OrgId == Org).GroupBy(b => b.WarehouseCode)
             .Select(g => new { Code = g.Key, Bins = g.Count() }).ToDictionaryAsync(x => x.Code, x => x.Bins);
         var partRows = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org)
@@ -263,7 +263,7 @@ public sealed class SupplyChainService(
             var k = q.Trim().ToLower();
             query = query.Where(x => x.BinCode.ToLower().Contains(k) || x.ZoneCode.ToLower().Contains(k));
         }
-        var items = await query.OrderBy(x => x.WarehouseCode).ThenBy(x => x.BinCode).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.WarehouseCode).ThenBy(x => x.BinCode).ToListAsync();
         var skuByBin = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org && p.LocationBin != null)
             .GroupBy(p => p.LocationBin!)
             .Select(g => new { Bin = g.Key, Skus = g.Count(), Units = g.Sum(p => p.StockQty) })
@@ -330,7 +330,7 @@ public sealed class SupplyChainService(
             var k = q.Trim().ToLower();
             query = query.Where(x => x.Code.ToLower().Contains(k) || x.Name.ToLower().Contains(k) || (x.TaxCode != null && x.TaxCode.Contains(k)));
         }
-        var items = await query.OrderBy(x => x.Code).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.Code).ToListAsync();
         var poRows = await db.PurchaseOrders.AsNoTracking().Where(p => p.OrgId == Org)
             .Select(p => new { p.SupplierCode, p.GrandTotal }).ToListAsync();
         var poStats = poRows.GroupBy(p => p.SupplierCode)
@@ -404,7 +404,7 @@ public sealed class SupplyChainService(
             var k = q.Trim().ToLower();
             query = query.Where(x => x.DealerCode.ToLower().Contains(k) || x.Name.ToLower().Contains(k));
         }
-        var items = await query.OrderBy(x => x.DealerCode).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(x => x.DealerCode).ToListAsync();
         return new
         {
             count = items.Count,
@@ -471,7 +471,7 @@ public sealed class SupplyChainService(
         if (!string.IsNullOrWhiteSpace(supplier))
             q = q.Where(x => x.SupplierCode == supplier.Trim().ToUpperInvariant());
 
-        var pos = await q.OrderByDescending(x => x.Id).Take(300).ToListAsync();
+        var pos = await q.AsNoTracking().OrderByDescending(x => x.Id).Take(300).ToListAsync();
         var poIds = pos.Select(p => p.Id).ToList();
         var lineCounts = await db.PurchaseOrderLines.AsNoTracking().Where(l => poIds.Contains(l.PurchaseOrderId))
             .GroupBy(l => l.PurchaseOrderId)
@@ -731,7 +731,7 @@ public sealed class SupplyChainService(
             var k = q.Trim().ToLower();
             query = query.Where(x => x.ReqNo.ToLower().Contains(k) || x.RoNo.ToLower().Contains(k) || (x.LicensePlate != null && x.LicensePlate.ToLower().Contains(k)) || x.TechnicianName.ToLower().Contains(k));
         }
-        var items = await query.OrderByDescending(x => x.Id).Take(300).ToListAsync();
+        var items = await query.AsNoTracking().OrderByDescending(x => x.Id).Take(300).ToListAsync();
         var ids = items.Select(x => x.Id).ToList();
         var lineStats = await db.WorkshopReqLines.AsNoTracking().Where(l => ids.Contains(l.RequisitionId))
             .GroupBy(l => l.RequisitionId)

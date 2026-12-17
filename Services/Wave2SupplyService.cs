@@ -386,7 +386,7 @@ public sealed class Wave2SupplyService(
         if (!string.IsNullOrWhiteSpace(condition))
             balQ = balQ.Where(x => x.StockCondition == condition.Trim());
 
-        var balances = await balQ.OrderBy(x => x.WarehouseCode).ThenBy(x => x.BinCode).ThenBy(x => x.PartSku).ToListAsync();
+        var balances = await balQ.AsNoTracking().OrderBy(x => x.WarehouseCode).ThenBy(x => x.BinCode).ThenBy(x => x.PartSku).ToListAsync();
         var parts = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
         var lots = await db.PartLots.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.ExpiryDate ?? DateTime.MaxValue).ToListAsync();
         var binTransfers = await db.BinTransfers.AsNoTracking().Where(x => x.OrgId == Org).OrderByDescending(x => x.Id).Take(60).ToListAsync();
@@ -1076,7 +1076,7 @@ public sealed class Wave2SupplyService(
         {
             if (rma.Status == "Restocked" || rma.Status == "CreditIssued")
                 throw new InvalidOperationException($"Phiếu {rma.RmaNo} đã nhập hoàn kho.");
-            var rLines = await db.SalesReturnLines.Where(l => l.SalesReturnId == rma.Id).ToListAsync();
+            var rLines = await db.SalesReturnLines.Where(l => l.SalesReturnId == rma.Id).AsNoTracking().ToListAsync();
             var parts = await db.Parts.Where(p => p.OrgId == Org && rLines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
             decimal restockedGoodAmt = 0m;
             foreach (var l in rLines)

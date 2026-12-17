@@ -119,6 +119,7 @@ export const NAV_GROUPS = [
       { path: '/pppt/quotations-ar', icon: FileText, label: 'Báo giá bán sỉ, Công nợ phải thu đại lý & Giảm trừ công nợ', group: 'Phân phối & Kế toán' },
       { path: '/pppt/accounting-bo', icon: BookLock, label: 'Khóa kỳ, Bút toán sổ cái & Hàng đặt thiếu chờ bổ sung', group: 'Phân phối & Kế toán' },
       { path: '/pppt/masters-security', icon: ShieldCheck, label: 'Phân quyền kho, Chữ ký số & Hóa đơn điện tử', group: 'Phân phối & Kế toán' },
+      { path: '/approval-matrix', icon: ShieldCheck, label: 'Ma trận Duyệt đa cấp', group: 'Phân phối & Kế toán' },
     ],
   },
   {

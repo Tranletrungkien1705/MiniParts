@@ -527,7 +527,7 @@ public sealed class ListPurchaseOrdersTool(IServiceScopeFactory scopeFactory) : 
         if (!string.IsNullOrWhiteSpace(wh))
             q = q.Where(po => po.WarehouseCode == wh);
 
-        var items = await q.OrderByDescending(po => po.CreatedAt).Take(25).ToListAsync(ct);
+        var items = await q.AsNoTracking().OrderByDescending(po => po.CreatedAt).Take(25).ToListAsync(ct);
         if (items.Count == 0)
             return new CopilotToolResult("Không tìm thấy đơn mua hàng (PO) nào phù hợp điều kiện lọc.");
 
@@ -831,7 +831,7 @@ public sealed class ListCycleCountsTool(IServiceScopeFactory scopeFactory) : IVi
         if (!string.IsNullOrWhiteSpace(wh))
             q = q.Where(c => c.WarehouseCode == wh);
 
-        var items = await q.OrderByDescending(c => c.CreatedAt).Take(25).ToListAsync(ct);
+        var items = await q.AsNoTracking().OrderByDescending(c => c.CreatedAt).Take(25).ToListAsync(ct);
         if (items.Count == 0)
             return new CopilotToolResult("Không có phiếu kiểm kê chu kỳ nào khớp điều kiện.");
 
@@ -888,7 +888,7 @@ public sealed class ListB2BOrdersTool(IServiceScopeFactory scopeFactory) : IVina
         if (!string.IsNullOrWhiteSpace(dealerCode))
             q = q.Where(o => o.DealerCode == dealerCode.ToUpperInvariant());
 
-        var items = await q.OrderByDescending(o => o.CreatedAt).Take(25).ToListAsync(ct);
+        var items = await q.AsNoTracking().OrderByDescending(o => o.CreatedAt).Take(25).ToListAsync(ct);
         if (items.Count == 0)
             return new CopilotToolResult("Không tìm thấy đơn hàng B2B nào phù hợp điều kiện.");
 
@@ -948,7 +948,7 @@ public sealed class ListRoPicksTool(IServiceScopeFactory scopeFactory) : IVinaCo
         if (!string.IsNullOrWhiteSpace(wh))
             q = q.Where(w => w.WarehouseCode == wh);
 
-        var items = await q.OrderByDescending(w => w.CreatedAt).Take(25).ToListAsync(ct);
+        var items = await q.AsNoTracking().OrderByDescending(w => w.CreatedAt).Take(25).ToListAsync(ct);
         if (items.Count == 0)
             return new CopilotToolResult("Không tìm thấy phiếu lĩnh phụ tùng Xưởng (RO) nào phù hợp.");
 

@@ -68,9 +68,9 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
             {
                 GlobalFontSettings.FontResolver = new MiniPartsFontResolver();
             }
-            catch (InvalidOperationException)
+            catch (InvalidOperationException ex)
             {
-                // Font resolver already initialized by host/VinaCore.Core
+                Console.Error.WriteLine($"[MiniParts] ExportService keeping existing locked font resolver: {ex.Message}");
             }
             _fontInitialized = true;
         }
@@ -79,7 +79,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
     public async Task<byte[]> ExportPartsExcelAsync(string? q = null, string? category = null, bool? lowStockOnly = null, CancellationToken ct = default)
     {
         var orgId = tenant.OrgId;
-        var parts = await QueryParts(orgId, q, category, lowStockOnly).ToListAsync(ct);
+        var parts = await QueryParts(orgId, q, category, lowStockOnly).AsNoTracking().ToListAsync(ct);
         var orders = await db.Orders.AsNoTracking().Where(o => o.OrgId == orgId).OrderByDescending(o => o.CreatedAt).ToListAsync(ct);
         var moves = await db.StockMovements.AsNoTracking().Where(m => m.OrgId == orgId).OrderByDescending(m => m.At).Take(500).ToListAsync(ct);
 
@@ -534,7 +534,7 @@ public sealed class ExportService(AppDbContext db, ITenantContext tenant) : IExp
                     ]);
                 }
             }
-            catch { }
+            catch (Exception ex) { Console.Error.WriteLine($"[MiniParts] ExportService TT78 XML line parse fallback: {ex.Message}"); }
         }
         if (rows.Count == 0)
         {

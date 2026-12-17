@@ -43,8 +43,12 @@ builder.Services.AddHostedService<MediaGarbageCollectorService>();
 builder.Services.AddHttpClient();
 builder.Services.AddControllers();
 
-var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY")
-    ?? throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY (MiniSSO base URL).");
+var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY");
+if (string.IsNullOrWhiteSpace(ssoAuthority))
+{
+    if (builder.Environment.IsDevelopment()) ssoAuthority = "http://localhost:5099";
+    else throw new InvalidOperationException("Missing required environment variable SSO_AUTHORITY (MiniSSO base URL).");
+}
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
 {
@@ -601,6 +605,7 @@ app.MapControllers();
 app.MapWave2Endpoints();
 app.MapPpptEndpoints();
 app.MapP2Endpoints();
+app.MapApprovalMatrixEndpoints(conn);
 app.MapVinaConsentEndpoints();
 app.MapVinaCopilotEndpoints();
 

@@ -204,7 +204,7 @@ public sealed class PartsService(
         var totalCount = await query.CountAsync();
         pageSize = Math.Clamp(pageSize, 1, 500);
         page = Math.Max(1, page);
-        var rows = await query.OrderBy(p => p.Sku).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var rows = await query.AsNoTracking().OrderBy(p => p.Sku).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var items = rows.Select(MapPart).ToList();
         return new { count = items.Count, totalCount, page, pageSize, totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize)), items };
     }
@@ -554,7 +554,7 @@ public sealed class PartsService(
             throw new InvalidOperationException($"Đơn {order.OrderNo} ở trạng thái {order.Status} — không thể hủy.");
         if (order.Status == PartsOrderStatus.Confirmed)
         {
-            var lines = await db.OrderLines.Where(l => l.OrgId == Org && l.OrderId == order.Id).ToListAsync();
+            var lines = await db.OrderLines.Where(l => l.OrgId == Org && l.OrderId == order.Id).AsNoTracking().ToListAsync();
             var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
             foreach (var l in lines)
             {

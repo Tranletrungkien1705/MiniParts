@@ -30,6 +30,7 @@ import {
   QualityRecallAndEInvoicePage,
 } from './pages/P2EnterprisePages';
 import { PpptDocumentDetailPage } from './pages/PpptDocumentDetailPage';
+const ApprovalMatrixPage = React.lazy(() => import('./pages/ApprovalMatrixPage'));
 
 function AppInner() {
   const location = useLocation();
@@ -304,6 +305,7 @@ function AppInner() {
           <Route path="/p2/quality-recall" element={<QualityRecallAndEInvoicePage {...pageProps} />} />
           <Route path="/p2/:docType/new" element={<PpptDocumentDetailPage namespace="p2" mode="new" {...pageProps} />} />
           <Route path="/p2/:docType/:id" element={<PpptDocumentDetailPage namespace="p2" mode="detail" {...pageProps} />} />
+          <Route path="/approval-matrix" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Ma trận Duyệt đa cấp...</div>}><ApprovalMatrixPage {...pageProps} /></React.Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 

@@ -689,7 +689,7 @@ public sealed class P2EnterpriseService(
         if (warehouseId.HasValue)
             q = q.Where(w => w.WarehouseId == warehouseId.Value);
 
-        var batches = await q.OrderByDescending(w => w.CreatedAt).ToListAsync(ct);
+        var batches = await q.AsNoTracking().OrderByDescending(w => w.CreatedAt).ToListAsync(ct);
         if (batches.Count == 0) return [];
 
         var ids = batches.Select(b => b.Id).ToList();
@@ -947,6 +947,7 @@ public sealed class P2EnterpriseService(
         var allLines = await db.WavePickLines
             .Where(l => l.TenantId == tenant.OrgId && l.WaveId == batch.Id)
             .OrderBy(l => l.Id)
+            .AsNoTracking()
             .ToListAsync(ct);
 
         batch.TotalLines = allLines.Count;
@@ -1565,7 +1566,7 @@ public sealed class P2EnterpriseService(
         if (vehicleModelId.HasValue)
             q = q.Where(f => f.VehicleModelId == vehicleModelId.Value);
 
-        return await q.OrderBy(f => f.PartSku).ThenBy(f => f.ModelLabel).ToListAsync(ct);
+        return await q.AsNoTracking().OrderBy(f => f.PartSku).ThenBy(f => f.ModelLabel).ToListAsync(ct);
     }
 
     public async Task<PartFitment> UpsertFitmentAsync(P2UpsertFitmentDto dto, CancellationToken ct = default)
@@ -1831,7 +1832,7 @@ public sealed class P2EnterpriseService(
                 idx++;
             }
         }
-        catch { }
+        catch (Exception ex) { Console.Error.WriteLine($"[MiniParts] P2EnterpriseService XML line parse fallback: {ex.Message}"); }
         return list;
     }
 

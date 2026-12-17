@@ -241,6 +241,7 @@ public sealed class InventoryLedgerService(
     {
         var goodBins = await db.PartBinBalances
             .Where(b => b.OrgId == tenant.OrgId && b.PartSku == part.Sku && b.StockCondition == "Good")
+            .AsNoTracking()
             .ToListAsync(ct);
         if (goodBins.Count > 0)
         {
