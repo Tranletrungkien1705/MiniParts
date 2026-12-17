@@ -1,7 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { api, downloadExport, exportCurrentTable, fmtMoney } from '../api';
+import {
+  api,
+  buildPartSvgDataUrl,
+  downloadExport,
+  exportCurrentTable,
+  fmtMoney,
+  getPartMediaExtras,
+  isPdfMediaSrc,
+  isVideoMediaSrc,
+  savePartMediaExtras,
+  splitMediaList,
+} from '../api';
 import { Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
-import { VinaAvatar, VinaImageUploader } from '../vinacore-ui';
+import { VinaImageUploader } from '../vinacore-ui';
 
 const EMPTY_PART = {
   sku: '',
@@ -26,6 +37,7 @@ const EMPTY_PART = {
   requiresCoreReturn: false,
   isHazmat: false,
   imageUrl: '',
+  mediaUrls: '',
 };
 
 export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
@@ -100,6 +112,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
   const { page, setPage, pageSize, setPageSize, total, totalPages, paged } = usePagination(items, 15);
 
   function openEdit(p) {
+    const extras = getPartMediaExtras(p.sku);
     setEditing(true);
     setForm({
       sku: p.sku,
@@ -123,7 +136,8 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
       abcClass: p.abcClass || 'B',
       requiresCoreReturn: !!p.requiresCoreReturn,
       isHazmat: !!p.isHazmat,
-      imageUrl: p.imageUrl || '',
+      imageUrl: p.imageUrl || extras.imageOverride || '',
+      mediaUrls: extras.fileMedia || '',
     });
     setModalOpen(true);
   }
@@ -132,6 +146,9 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
     e.preventDefault();
     setSaving(true);
     try {
+      const cleanImgForApi = /^(\/api\/v1\/media\/|https:\/\/)/i.test(String(form.imageUrl || '').trim())
+        ? String(form.imageUrl).trim()
+        : '';
       await api('/api/parts', {
         method: 'POST',
         body: {
@@ -141,7 +158,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           compatibleModels: form.compatibleModels || null,
           preferredSupplierCode: form.preferredSupplierCode || null,
           supersededBySku: form.supersededBySku || null,
-          imageUrl: form.imageUrl || '',
+          imageUrl: cleanImgForApi,
           costPrice: Number(form.costPrice || 0),
           price: Number(form.price || 0),
           vatRate: Number(form.vatRate || 8),
@@ -151,6 +168,10 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           reorderPoint: Number(form.reorderPoint || 0),
           leadTimeDays: Number(form.leadTimeDays || 5),
         },
+      });
+      savePartMediaExtras(form.sku, {
+        imageOverride: cleanImgForApi ? '' : (form.imageUrl || ''),
+        fileMedia: form.mediaUrls || '',
       });
       setModalOpen(false);
       flash(true, editing ? `Đã cập nhật SKU ${form.sku}.` : `Đã thêm mới SKU ${form.sku}.`);
@@ -265,7 +286,15 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
               {paged.map((p) => (
                 <tr key={p.sku} {...rd(p, () => onOpenPart(p.sku, { history: false }))}>
                   <td>
-                    <VinaAvatar src={p.imageUrl} name={p.name} shape="rounded" size={38} />
+                    <img
+                      src={splitMediaList(p.imageUrl || getPartMediaExtras(p.sku).imageOverride)[0] || buildPartSvgDataUrl(p.sku, p.name)}
+                      alt={p.name}
+                      style={{ width: 42, height: 42, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)', display: 'block', background: '#f8fafc' }}
+                      onError={(e) => {
+                        const fb = buildPartSvgDataUrl(p.sku, p.name);
+                        if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+                      }}
+                    />
                   </td>
                   <td className="mono">
                     <b>{p.sku}</b>
@@ -352,13 +381,82 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
             <div className="form-grid">
               <div style={{ gridColumn: '1 / -1' }}>
                 <VinaImageUploader
-                  label="Ảnh phụ tùng"
+                  label="Ảnh phụ tùng (Tải tệp lên DB / R2)"
                   value={form.imageUrl}
                   onChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
                   uploadEndpoint="/api/v1/media/upload"
                   ownerType="part"
                   ownerId={form.sku}
                 />
+                <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    style={{ flex: 1, minWidth: 220 }}
+                    value={form.imageUrl}
+                    onChange={(e) => setForm((f) => ({ ...f, imageUrl: e.target.value }))}
+                    placeholder="Dán URL ảnh (https://, /api/v1/media/... hoặc data:image/...)"
+                  />
+                  <label className="btn ghost sm" style={{ margin: 0, cursor: 'pointer' }}>
+                    + Chọn ảnh từ máy
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={(ev) => {
+                        const file = ev.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => setForm((f) => ({ ...f, imageUrl: String(reader.result || '') }));
+                        reader.readAsDataURL(file);
+                        ev.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label>Video hướng dẫn lắp đặt / Tài liệu PDF đính kèm</label>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    style={{ flex: 1, minWidth: 220 }}
+                    value={form.mediaUrls}
+                    onChange={(e) => setForm((f) => ({ ...f, mediaUrls: e.target.value }))}
+                    placeholder="Dán URL Video MP4/WebM hoặc PDF (ngăn cách bằng dấu ; hoặc xuống dòng)..."
+                  />
+                  <label className="btn ghost sm" style={{ margin: 0, cursor: 'pointer' }}>
+                    + Chọn Video / PDF
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,.pdf,application/pdf,image/*"
+                      style={{ display: 'none' }}
+                      onChange={(ev) => {
+                        const file = ev.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const dataUrl = String(reader.result || '');
+                          setForm((f) => ({ ...f, mediaUrls: f.mediaUrls ? `${f.mediaUrls}\n${dataUrl}` : dataUrl }));
+                        };
+                        reader.readAsDataURL(file);
+                        ev.target.value = '';
+                      }}
+                    />
+                  </label>
+                </div>
+                {form.mediaUrls && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                    {splitMediaList(form.mediaUrls).map((src, idx) =>
+                      isVideoMediaSrc(src) ? (
+                        <video key={idx} src={src} controls preload="metadata" style={{ maxWidth: 280, maxHeight: 160, borderRadius: 8, background: '#0f172a' }} />
+                      ) : isPdfMediaSrc(src) ? (
+                        <a key={idx} href={src} target="_blank" rel="noreferrer" className="btn ghost xs">Tài liệu PDF #{idx + 1} ↗</a>
+                      ) : (
+                        <img key={idx} src={src} alt={`Tệp đính kèm ${idx + 1}`} style={{ width: 96, height: 68, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} />
+                      )
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <label>Mã SKU *</label>

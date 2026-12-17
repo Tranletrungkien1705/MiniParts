@@ -204,3 +204,42 @@ export function viStatus(s) {
   const entry = STATUS_MAP[s];
   return entry ? entry[0] : String(s);
 }
+
+export function splitMediaList(raw = '') {
+  const s = String(raw || '').trim();
+  if (!s) return [];
+  return s.split(/(?:\r?\n|;\s*(?=https?:|data:|\/)|,\s*(?=https?:|data:|\/))/i).map((x) => x.trim()).filter(Boolean);
+}
+
+export function isVideoMediaSrc(src = '') {
+  const s = String(src || '').trim();
+  return /^data:video\//i.test(s) || /\.(mp4|webm|mov|m4v)(\?|$)/i.test(s);
+}
+
+export function isPdfMediaSrc(src = '') {
+  const s = String(src || '').trim();
+  return /^data:application\/pdf/i.test(s) || /\.pdf(\?|$)/i.test(s);
+}
+
+export function buildPartSvgDataUrl(sku = '', name = '') {
+  const code = String(sku || 'PT-OEM').slice(0, 12).replace(/[<>&"']/g, '');
+  const label = String(name || 'Phụ tùng chính hãng').slice(0, 20).replace(/[<>&"']/g, '');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="p" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ecfdf5"/><stop offset="100%" stop-color="#a7f3d0"/></linearGradient></defs><rect width="120" height="120" rx="16" fill="url(#p)" stroke="#059669" stroke-opacity="0.35"/><circle cx="60" cy="46" r="22" fill="#065f46" fill-opacity="0.14" stroke="#047857" stroke-width="3"/><circle cx="60" cy="46" r="8" fill="#047857"/><text x="60" y="88" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="11" font-weight="800" fill="#064e3b">${code}</text><text x="60" y="104" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="8.5" font-weight="600" fill="#334155">${label}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export function getPartMediaExtras(sku) {
+  if (!sku) return { imageOverride: '', fileMedia: '' };
+  try {
+    const raw = localStorage.getItem(`miniparts_media_${String(sku).toUpperCase()}`);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return { imageOverride: '', fileMedia: '' };
+}
+
+export function savePartMediaExtras(sku, extras) {
+  if (!sku) return;
+  try {
+    localStorage.setItem(`miniparts_media_${String(sku).toUpperCase()}`, JSON.stringify(extras || {}));
+  } catch {}
+}

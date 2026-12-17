@@ -116,6 +116,10 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
       countLabel: 'tồn vật lý',
       status: 'ok',
       route: '/operations/grn',
+      passLabel: 'Bước 4 · Tra cứu & Giữ tồn',
+      passRoute: '/master/fitment',
+      failLabel: 'Chất lượng / Thu hồi NCC',
+      failRoute: '/p2/quality-recall',
     },
     {
       id: 'parts-b4',
@@ -140,6 +144,10 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
       countLabel: 'phiếu chờ xử lý',
       status: ((stats.workshopOpenCount || 0) + (stats.ordersDraft || 0)) > 0 ? 'warn' : 'ok',
       route: '/operations/workshop',
+      passLabel: 'Bước 6 · Thu hồi Core & HĐĐT',
+      passRoute: '/operations/core-returns',
+      failLabel: 'Điều chuyển / Kiểm kê Kho',
+      failRoute: '/operations/transfers',
     },
     {
       id: 'parts-b6',
@@ -152,6 +160,10 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
       countLabel: 'đơn đã xuất',
       status: 'ok',
       route: '/operations/core-returns',
+      passLabel: 'Bước 7 · Báo cáo NXT TT200',
+      passRoute: '/reports/nxt-tt200',
+      failLabel: 'Cảnh báo Tồn & Chậm luân chuyển',
+      failRoute: '/reports/aging',
     },
     {
       id: 'parts-b7',

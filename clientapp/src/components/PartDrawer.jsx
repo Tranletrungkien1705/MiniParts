@@ -1,5 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { api, fmtDT, fmtMoney } from '../api';
+import {
+  api,
+  buildPartSvgDataUrl,
+  fmtDT,
+  fmtMoney,
+  getPartMediaExtras,
+  isPdfMediaSrc,
+  isVideoMediaSrc,
+  savePartMediaExtras,
+  splitMediaList,
+} from '../api';
 import { Drawer, StatusBadge } from './UiComponents';
 
 export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash }) {
@@ -8,6 +18,9 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
   const [qty, setQty] = useState(5);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [imageDraft, setImageDraft] = useState('');
+  const [mediaDraft, setMediaDraft] = useState('');
+  const [savingMedia, setSavingMedia] = useState(false);
 
   async function load() {
     if (!sku) return;
@@ -15,6 +28,9 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
     try {
       const d = await api(`/api/parts/${encodeURIComponent(sku)}`);
       setDetail(d);
+      const extras = getPartMediaExtras(d?.sku || sku);
+      setImageDraft(d?.imageUrl || extras.imageOverride || '');
+      setMediaDraft(extras.fileMedia || '');
     } catch (e) {
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     } finally {
@@ -45,21 +61,106 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
     }
   }
 
+  async function saveDrawerMedia() {
+    if (!detail) return;
+    setSavingMedia(true);
+    try {
+      const imgVal = String(imageDraft || '').trim();
+      const canSaveApi = !imgVal || /^(\/api\/v1\/media\/|https:\/\/)/i.test(imgVal);
+      if (canSaveApi) {
+        await api('/api/parts', {
+          method: 'POST',
+          body: {
+            sku: detail.sku,
+            name: detail.name,
+            price: Number(detail.price || 0),
+            stockQty: Number(detail.stockQty || 0),
+            imageUrl: imgVal,
+          },
+        });
+      }
+      savePartMediaExtras(detail.sku, {
+        imageOverride: canSaveApi ? '' : imgVal,
+        fileMedia: mediaDraft,
+      });
+      flash(true, `Đã cập nhật hình ảnh & tài liệu cho ${detail.sku}.`);
+      await load();
+      if (onMutated) onMutated();
+    } catch (e) {
+      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+    } finally {
+      setSavingMedia(false);
+    }
+  }
+
+  async function handlePartImageFile(ev) {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || '');
+      try {
+        const res = await api('/api/v1/media/upload', {
+          method: 'POST',
+          body: { ownerType: 'part', ownerId: detail?.sku || sku, fileName: file.name, dataUrl },
+        });
+        if (res?.url) {
+          setImageDraft(res.url);
+          return;
+        }
+      } catch {
+        // Fallback inline dataUrl when media upload endpoint unavailable
+      }
+      setImageDraft(dataUrl);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handlePartDocFile(ev) {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      setMediaDraft((prev) => (prev ? `${prev}\n${dataUrl}` : dataUrl));
+    };
+    reader.readAsDataURL(file);
+  }
+
+  const primaryThumb = splitMediaList(imageDraft || detail?.imageUrl || '')[0] || buildPartSvgDataUrl(detail?.sku || sku, detail?.name);
+  const mediaItems = splitMediaList(mediaDraft);
+
   return (
     <Drawer title={detail ? `${detail.sku} — ${detail.name}` : `Chi tiết ${sku}`} onClose={onClose}>
       {loading && !detail ? (
         <div className="muted">Đang tải thông tin phụ tùng...</div>
       ) : detail ? (
         <>
-          <div className="row" style={{ marginBottom: 12 }}>
-            {detail.lowStock ? (
-              <span className="badge danger">Cần đặt hàng bổ sung</span>
-            ) : (
-              <span className="badge success">Tồn kho an toàn</span>
-            )}
-            <span className="badge primary">Nhóm {detail.abcClass}</span>
-            {detail.requiresCoreReturn && <span className="badge warning">Bắt buộc thu hồi xác Core</span>}
-            {detail.isHazmat && <span className="badge danger">Hóa chất / Pin (Hazmat)</span>}
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, padding: 10, borderRadius: 10, border: '1px solid var(--border)', background: '#f8fafc' }}>
+            <img
+              src={primaryThumb}
+              alt={detail.name}
+              style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 10, border: '1px solid var(--border)', background: '#ffffff', flexShrink: 0 }}
+              onError={(e) => {
+                const fb = buildPartSvgDataUrl(detail.sku, detail.name);
+                if (e.currentTarget.src !== fb) e.currentTarget.src = fb;
+              }}
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>{detail.name}</div>
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                {detail.lowStock ? (
+                  <span className="badge danger">Cần đặt hàng bổ sung</span>
+                ) : (
+                  <span className="badge success">Tồn kho an toàn</span>
+                )}
+                <span className="badge primary">Nhóm {detail.abcClass}</span>
+                {detail.requiresCoreReturn && <span className="badge warning">Bắt buộc thu hồi xác Core</span>}
+                {detail.isHazmat && <span className="badge danger">Hóa chất / Pin (Hazmat)</span>}
+              </div>
+            </div>
           </div>
 
           <div className="dl">
@@ -97,6 +198,52 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
               <span className="k">Dòng xe tương thích</span>
               <span className="v">{detail.compatibleModels || '—'}</span>
             </div>
+          </div>
+
+          <div className="section-h">Hình ảnh, Video kỹ thuật &amp; Tài liệu PDF</div>
+          <div style={{ padding: 10, borderRadius: 10, border: '1px solid var(--border)', marginBottom: 12, background: '#f8fafc' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+              <input
+                type="text"
+                style={{ flex: 1, minWidth: 200 }}
+                value={imageDraft}
+                onChange={(e) => setImageDraft(e.target.value)}
+                placeholder="URL ảnh phụ tùng (https://, /api/v1/media/... hoặc data:image/...)"
+              />
+              <label className="btn ghost xs" style={{ margin: 0, cursor: 'pointer' }}>
+                + Chọn ảnh
+                <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handlePartImageFile} />
+              </label>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+              <input
+                type="text"
+                style={{ flex: 1, minWidth: 200 }}
+                value={mediaDraft}
+                onChange={(e) => setMediaDraft(e.target.value)}
+                placeholder="URL Video MP4/WebM hoặc Tài liệu PDF (ngăn cách ; hoặc xuống dòng)"
+              />
+              <label className="btn ghost xs" style={{ margin: 0, cursor: 'pointer' }}>
+                + Chọn Video / PDF
+                <input type="file" accept="video/mp4,video/webm,.pdf,application/pdf,image/*" style={{ display: 'none' }} onChange={handlePartDocFile} />
+              </label>
+              <button type="button" className="btn sm" disabled={savingMedia} onClick={saveDrawerMedia}>
+                {savingMedia ? 'Đang lưu...' : 'Lưu Media'}
+              </button>
+            </div>
+            {mediaItems.length > 0 && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6 }}>
+                {mediaItems.map((src, idx) =>
+                  isVideoMediaSrc(src) ? (
+                    <video key={idx} src={src} controls preload="metadata" style={{ width: '100%', maxHeight: 210, borderRadius: 8, background: '#0f172a' }} />
+                  ) : isPdfMediaSrc(src) ? (
+                    <a key={idx} href={src} target="_blank" rel="noreferrer" className="btn ghost xs">Tài liệu PDF #{idx + 1} ↗</a>
+                  ) : (
+                    <img key={idx} src={src} alt={`Ảnh phụ tùng ${idx + 1}`} style={{ width: 96, height: 68, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border)' }} />
+                  )
+                )}
+              </div>
+            )}
           </div>
 
           <div className="section-h">Nghiệp vụ Nhập / Xuất kho trực tiếp</div>
