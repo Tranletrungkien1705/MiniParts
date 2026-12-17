@@ -377,7 +377,8 @@ export function WarehousesBinsPage({ setSubbarActions, flash }) {
             <div className="form-grid">
               <div>
                 <label>Kho hàng *</label>
-                <select value={binModal.warehouseCode} onChange={(e) => setBinModal({ ...binModal, warehouseCode: e.target.value })}>
+                <select value={binModal.warehouseCode || ''} onChange={(e) => setBinModal({ ...binModal, warehouseCode: e.target.value })}>
+                  <option value="">-- Chọn kho hàng --</option>
                   {warehouses.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.code}

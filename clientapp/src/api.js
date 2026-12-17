@@ -58,7 +58,9 @@ export async function downloadExport(url, fallbackName, opts = {}) {
     try {
       const j = JSON.parse(errTxt);
       if (j?.error) msg = j.error;
-    } catch {}
+    } catch (parseErr) {
+      console.warn('[MiniParts] Lỗi đọc JSON phản hồi xuất tệp:', parseErr);
+    }
     throw new Error(msg);
   }
   const blob = await res.blob();
@@ -233,7 +235,9 @@ export function getPartMediaExtras(sku) {
   try {
     const raw = localStorage.getItem(`miniparts_media_${String(sku).toUpperCase()}`);
     if (raw) return JSON.parse(raw);
-  } catch {}
+  } catch (err) {
+    console.warn('[MiniParts] Không đọc được cache media từ localStorage:', err);
+  }
   return { imageOverride: '', fileMedia: '' };
 }
 
@@ -241,5 +245,7 @@ export function savePartMediaExtras(sku, extras) {
   if (!sku) return;
   try {
     localStorage.setItem(`miniparts_media_${String(sku).toUpperCase()}`, JSON.stringify(extras || {}));
-  } catch {}
+  } catch (err) {
+    console.warn('[MiniParts] Không lưu được cache media vào localStorage:', err);
+  }
 }

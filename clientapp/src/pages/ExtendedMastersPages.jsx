@@ -562,8 +562,8 @@ export function PriceListsPage({ setSubbarActions, flash }) {
       {itemModal && (
         <Modal title="Thêm đơn giá theo bảng giá & bậc số lượng" small onClose={() => setItemModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setItemModal(null)}>Hủy</button><button type="submit" form="pliForm" className="btn sm">Lưu đơn giá</button></>}>
           <form id="pliForm" onSubmit={saveItem}>
-            <div style={{ marginBottom: 10 }}><label>Bảng giá</label><select value={itemModal.priceListCode} onChange={(e) => setItemModal({ ...itemModal, priceListCode: e.target.value })}>{data.priceLists.map((pl) => <option key={pl.code} value={pl.code}>{pl.code}</option>)}</select></div>
-            <div style={{ marginBottom: 10 }}><label>Mã phụ tùng</label><select value={itemModal.partSku} onChange={(e) => setItemModal({ ...itemModal, partSku: e.target.value })}>{parts.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name}</option>)}</select></div>
+            <div style={{ marginBottom: 10 }}><label>Bảng giá</label><select value={itemModal.priceListCode || ''} onChange={(e) => setItemModal({ ...itemModal, priceListCode: e.target.value })}><option value="">-- Chọn bảng giá --</option>{data.priceLists.map((pl) => <option key={pl.code} value={pl.code}>{pl.code}</option>)}</select></div>
+            <div style={{ marginBottom: 10 }}><label>Mã phụ tùng</label><select value={itemModal.partSku || ''} onChange={(e) => setItemModal({ ...itemModal, partSku: e.target.value })}><option value="">-- Chọn phụ tùng --</option>{parts.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name}</option>)}</select></div>
             <div className="form-grid">
               <div><label>Đơn giá niêm yết (đ) *</label><input type="number" min="1" required value={itemModal.unitPrice} onChange={(e) => setItemModal({ ...itemModal, unitPrice: e.target.value })} /></div>
               <div><label>Số lượng tối thiểu</label><input type="number" min="1" value={itemModal.minQty} onChange={(e) => setItemModal({ ...itemModal, minQty: e.target.value })} /></div>

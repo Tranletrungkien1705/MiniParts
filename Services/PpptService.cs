@@ -422,7 +422,7 @@ public sealed class PpptService(
         }
 
         req.Status = "Approved";
-        var lines = await db.PriceChangeRequestLines.Where(l => l.OrgId == Org && l.RequestId == req.Id).ToListAsync();
+        var lines = await db.PriceChangeRequestLines.AsNoTracking().Where(l => l.OrgId == Org && l.RequestId == req.Id).ToListAsync();
         foreach (var l in lines)
         {
             var part = await db.Parts.FirstOrDefaultAsync(p => p.OrgId == Org && p.Sku == l.PartSku);

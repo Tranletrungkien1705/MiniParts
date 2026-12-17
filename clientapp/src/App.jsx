@@ -75,7 +75,9 @@ function AppInner() {
         setSession((prev) => ({ ...prev, ...data, checked: true }));
         return data;
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[MiniParts] Không kiểm tra được phiên SSO:', err);
+    }
     const fallback = {
       authenticated: false,
       checked: true,
@@ -120,7 +122,7 @@ function AppInner() {
   // Auto-redirect directly to centralized MiniSSO Login when unauthenticated (ZERO sidebar menu, ZERO login popup)
   useEffect(() => {
     if (session.authenticated) {
-      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch (err) { console.warn('[MiniParts] sessionStorage unavailable:', err); }
       return;
     }
     if (!session.checked) return;
@@ -131,12 +133,14 @@ function AppInner() {
     try {
       if (sessionStorage.getItem('vc_sso_retried') !== '1') {
         const t = setTimeout(() => {
-          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch (err) { console.warn('[MiniParts] sessionStorage unavailable:', err); }
           startSsoLogin();
         }, 1200);
         return () => clearTimeout(t);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[MiniParts] sessionStorage unavailable:', err);
+    }
   }, [session.checked, session.authenticated, ssoError, startSsoLogin]);
 
   // Clear previous screen's export config & subbar actions whenever route changes
@@ -159,7 +163,10 @@ function AppInner() {
       const res = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
       const data = await res.json().catch(() => ({}));
       ssoLogoutUrl = data?.ssoLogoutUrl || null;
-    } catch {}
+    } catch (err) {
+      console.warn('[MiniParts] Lỗi đăng xuất SSO:', err);
+      flash(false, 'Đăng xuất SSO gặp sự cố, vui lòng thử lại.');
+    }
     setSession((prev) => ({ ...prev, authenticated: false, checked: true, name: null, email: null, tenant: null, roles: [] }));
     if (ssoLogoutUrl) {
       window.location.assign(ssoLogoutUrl);

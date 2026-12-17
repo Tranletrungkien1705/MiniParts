@@ -817,7 +817,7 @@ public sealed class Wave2SupplyService(
         if (grn.Status != "PutawayPending")
             throw new InvalidOperationException($"Phiếu {grn.GrnNo} ở trạng thái {grn.Status} — bắt buộc hoàn tất kiểm tra IQC (PutawayPending) trước khi Putaway.");
 
-        var lines = await db.GoodsReceiptLines.Where(l => l.GoodsReceiptId == grn.Id).ToListAsync();
+        var lines = await db.GoodsReceiptLines.AsNoTracking().Where(l => l.GoodsReceiptId == grn.Id).ToListAsync();
         var skus = lines.Select(l => l.Sku).Distinct().ToList();
         var parts = await db.Parts.Where(p => p.OrgId == Org && skus.Contains(p.Sku)).ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
         var po = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.OrgId == Org && p.PoNo == grn.PoNo);
@@ -1365,7 +1365,7 @@ public sealed class Wave2SupplyService(
         var q = db.IssuedEInvoices.AsNoTracking().Where(x => x.TenantId == Org);
         if (!string.IsNullOrWhiteSpace(status))
             q = q.Where(x => x.Status == status.Trim());
-        var items = await q.OrderByDescending(x => x.IssuedAt).ThenByDescending(x => x.Id)
+        var items = await q.AsNoTracking().OrderByDescending(x => x.IssuedAt).ThenByDescending(x => x.Id)
             .Take(Math.Clamp(take, 1, 500))
             .ToListAsync();
         return new { count = items.Count, items };

@@ -674,7 +674,8 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
             <div className="form-grid" style={{ marginBottom: 12 }}>
               <div>
                 <label>Nhà cung cấp *</label>
-                <select value={newPo.supplierCode} onChange={(e) => setNewPo({ ...newPo, supplierCode: e.target.value })}>
+                <select value={newPo.supplierCode || ''} onChange={(e) => setNewPo({ ...newPo, supplierCode: e.target.value })}>
+                  <option value="">-- Chọn NCC --</option>
                   {suppliers.map((s) => (
                     <option key={s.code} value={s.code}>
                       {s.code} — {s.name}
@@ -684,7 +685,8 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
               </div>
               <div>
                 <label>Kho nhận hàng *</label>
-                <select value={newPo.warehouseCode} onChange={(e) => setNewPo({ ...newPo, warehouseCode: e.target.value })}>
+                <select value={newPo.warehouseCode || ''} onChange={(e) => setNewPo({ ...newPo, warehouseCode: e.target.value })}>
+                  <option value="">-- Chọn kho nhận --</option>
                   {warehouses.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.code} — {w.name}
@@ -702,7 +704,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
               <div className="row" key={idx} style={{ marginBottom: 8 }}>
                 <select
                   style={{ flex: 2 }}
-                  value={ln.sku}
+                  value={ln.sku || ''}
                   onChange={(e) => {
                     const p = parts.find((x) => x.sku === e.target.value);
                     const next = [...newPo.lines];
@@ -710,6 +712,7 @@ export function PurchaseOrdersPage({ setSubbarActions, flash }) {
                     setNewPo({ ...newPo, lines: next });
                   }}
                 >
+                  <option value="">-- Chọn phụ tùng --</option>
                   {parts.map((p) => (
                     <option key={p.sku} value={p.sku}>
                       {p.sku} — {p.name} (Tồn: {p.stockQty})

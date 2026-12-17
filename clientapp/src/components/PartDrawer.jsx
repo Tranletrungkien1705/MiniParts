@@ -109,8 +109,8 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
           setImageDraft(res.url);
           return;
         }
-      } catch {
-        // Fallback inline dataUrl when media upload endpoint unavailable
+      } catch (err) {
+        console.warn('[MiniParts] Tải ảnh lên media endpoint thất bại, dùng ảnh nhúng:', err);
       }
       setImageDraft(dataUrl);
     };

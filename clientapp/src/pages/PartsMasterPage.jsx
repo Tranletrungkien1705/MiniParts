@@ -493,7 +493,8 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
               </div>
               <div>
                 <label>Kho chính</label>
-                <select value={form.warehouseCode} onChange={(e) => setForm({ ...form, warehouseCode: e.target.value })}>
+                <select value={form.warehouseCode || ''} onChange={(e) => setForm({ ...form, warehouseCode: e.target.value })}>
+                  <option value="">-- Chọn kho --</option>
                   {warehouses.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.code} — {w.name}

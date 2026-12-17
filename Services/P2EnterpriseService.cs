@@ -1432,6 +1432,7 @@ public sealed class P2EnterpriseService(
             .FirstOrDefaultAsync(ct) ?? part.WarehouseCode;
 
         var goodBalances = await db.PartBinBalances
+            .AsNoTracking()
             .Where(b => b.OrgId == tenant.OrgId && b.PartSku == part.Sku && b.StockCondition == "Good" && b.QtyOnHand > 0)
             .ToListAsync(ct);
 

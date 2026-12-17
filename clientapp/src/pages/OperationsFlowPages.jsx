@@ -447,13 +447,14 @@ export function WorkshopReqPage({ setSubbarActions, flash }) {
               <div className="row" key={idx} style={{ marginBottom: 8 }}>
                 <select
                   style={{ flex: 2 }}
-                  value={ln.sku}
+                  value={ln.sku || ''}
                   onChange={(e) => {
                     const next = [...form.lines];
                     next[idx] = { ...ln, sku: e.target.value };
                     setForm({ ...form, lines: next });
                   }}
                 >
+                  <option value="">-- Chọn phụ tùng --</option>
                   {parts.map((p) => (
                     <option key={p.sku} value={p.sku}>
                       {p.sku} — {p.name} (Khả dụng: {p.availableQty})
@@ -850,7 +851,8 @@ export function TransfersPage({ setSubbarActions, flash }) {
             <div className="form-grid" style={{ marginBottom: 12 }}>
               <div>
                 <label>Kho xuất (Nguồn) *</label>
-                <select value={form.fromWarehouseCode} onChange={(e) => setForm({ ...form, fromWarehouseCode: e.target.value })}>
+                <select value={form.fromWarehouseCode || ''} onChange={(e) => setForm({ ...form, fromWarehouseCode: e.target.value })}>
+                  <option value="">-- Chọn kho xuất --</option>
                   {warehouses.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.code} — {w.name}
@@ -860,7 +862,8 @@ export function TransfersPage({ setSubbarActions, flash }) {
               </div>
               <div>
                 <label>Kho nhận (Đích) *</label>
-                <select value={form.toWarehouseCode} onChange={(e) => setForm({ ...form, toWarehouseCode: e.target.value })}>
+                <select value={form.toWarehouseCode || ''} onChange={(e) => setForm({ ...form, toWarehouseCode: e.target.value })}>
+                  <option value="">-- Chọn kho nhận --</option>
                   {warehouses.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.code} — {w.name}
@@ -882,13 +885,14 @@ export function TransfersPage({ setSubbarActions, flash }) {
               <div className="row" key={idx} style={{ marginBottom: 8 }}>
                 <select
                   style={{ flex: 2 }}
-                  value={ln.sku}
+                  value={ln.sku || ''}
                   onChange={(e) => {
                     const next = [...form.lines];
                     next[idx] = { ...ln, sku: e.target.value };
                     setForm({ ...form, lines: next });
                   }}
                 >
+                  <option value="">-- Chọn phụ tùng --</option>
                   {parts.map((p) => (
                     <option key={p.sku} value={p.sku}>
                       {p.sku} — {p.name} (Khả dụng: {p.availableQty})

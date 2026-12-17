@@ -499,7 +499,8 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
             <div className="form-grid" style={{ marginBottom: 12 }}>
               <div>
                 <label>Đại lý bán sỉ *</label>
-                <select value={form.dealerCode} onChange={(e) => setForm({ ...form, dealerCode: e.target.value })}>
+                <select value={form.dealerCode || ''} onChange={(e) => setForm({ ...form, dealerCode: e.target.value })}>
+                  <option value="">-- Chọn đại lý --</option>
                   {dealers.map((d) => (
                     <option key={d.dealerCode} value={d.dealerCode}>
                       {d.dealerCode} — {d.name} ({viStatusLabel(d.creditStatus)})
@@ -517,13 +518,14 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
               <div className="row" key={idx} style={{ marginBottom: 8 }}>
                 <select
                   style={{ flex: 2 }}
-                  value={ln.sku}
+                  value={ln.sku || ''}
                   onChange={(e) => {
                     const next = [...form.lines];
                     next[idx] = { ...ln, sku: e.target.value };
                     setForm({ ...form, lines: next });
                   }}
                 >
+                  <option value="">-- Chọn phụ tùng --</option>
                   {parts.map((p) => (
                     <option key={p.sku} value={p.sku}>
                       {p.sku} — {p.name} ({fmtMoney(p.price)} · Khả dụng: {p.availableQty})

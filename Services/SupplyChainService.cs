@@ -1040,7 +1040,7 @@ public sealed class SupplyChainService(
         if (tr.Status != StockTransferStatus.Draft)
             throw new InvalidOperationException($"Phiếu {tr.TransferNo} ở trạng thái {tr.Status} — chỉ xuất chuyển từ Draft.");
 
-        var lines = await db.StockTransferLines.Where(l => l.OrgId == Org && l.TransferId == tr.Id).ToListAsync();
+        var lines = await db.StockTransferLines.AsNoTracking().Where(l => l.OrgId == Org && l.TransferId == tr.Id).ToListAsync();
         var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
 
         foreach (var l in lines)

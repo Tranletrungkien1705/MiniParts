@@ -340,7 +340,8 @@ export function GrnReceivingPage({ setSubbarActions, flash }) {
           <form id="grnForm" onSubmit={submitCreate}>
             <div style={{ marginBottom: 10 }}>
               <label>Chọn đơn mua hàng đang mở *</label>
-              <select value={createPoNo} onChange={(e) => setCreatePoNo(e.target.value)} required>
+              <select value={createPoNo || ''} onChange={(e) => setCreatePoNo(e.target.value)} required>
+                <option value="">-- Chọn đơn mua hàng --</option>
                 {pos.map((p) => (
                   <option key={p.poNo} value={p.poNo}>{p.poNo} — {p.supplierCode} ({fmtMoney(p.grandTotal)})</option>
                 ))}
@@ -543,7 +544,8 @@ export function CoreReturnsPage({ setSubbarActions, flash }) {
               <div><label>Số phiếu lĩnh xưởng *</label><input value={form.reqNo} onChange={(e) => setForm({ ...form, reqNo: e.target.value.toUpperCase() })} required /></div>
               <div>
                 <label>Phụ tùng bắt buộc thu hồi xác *</label>
-                <select value={form.sku} onChange={(e) => setForm({ ...form, sku: e.target.value })}>
+                <select value={form.sku || ''} onChange={(e) => setForm({ ...form, sku: e.target.value })}>
+                  <option value="">-- Chọn phụ tùng --</option>
                   {parts.map((p) => <option key={p.sku} value={p.sku}>{p.sku} — {p.name}</option>)}
                 </select>
               </div>
