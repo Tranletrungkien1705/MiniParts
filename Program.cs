@@ -367,6 +367,7 @@ app.MapPost("/api/v1/purchase-orders/{poNo}/{action}", async (string poNo, strin
         var r = await sc.TransitionPurchaseOrderAsync(poNo, action);
         return r is null ? Results.NotFound(new { poNo }) : Results.Ok(r);
     }
+    catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: 403); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 app.MapPost("/api/v1/purchase-orders/{poNo}/receive", async (string poNo, ReceivePoDto dto, ISupplyChainService sc) =>
@@ -512,6 +513,7 @@ app.MapPost("/api/v1/cycle-counts/{countNo}/approve", async (string countNo, App
         var r = await sc.ApproveCycleCountAsync(resolved, dto);
         return r is null ? Results.NotFound(new { countNo }) : Results.Ok(r);
     }
+    catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: 403); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 

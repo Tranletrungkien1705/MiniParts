@@ -309,11 +309,21 @@ public static class P2Endpoints
         g.MapGet("/quality-claims", async (IP2EnterpriseService svc, string? status) =>
             Results.Ok(await svc.ListQualityClaimsAsync(status)));
 
-        g.MapPost("/quality-claims", async (CreateQualityClaimDto dto, IP2EnterpriseService svc, IActorContext actor) =>
+        g.MapPost("/quality-claims", async (JsonElement body, IP2EnterpriseService svc, IActorContext actor, AppDbContext db, ITenantContext tenant) =>
         {
             try
             {
                 actor.EnsureRole("Lập khiếu nại chất lượng phụ tùng", "WarehouseManager", "PurchasingManager", "SalesManager", "Staff");
+                var part = await ResolvePartAsync(db, tenant, S(body, "partId") ?? S(body, "partSku", "partCode", "sku"));
+                var dto = new CreateQualityClaimDto(
+                    PartId: part.Id,
+                    LotNumber: S(body, "lotNumber", "lotNo") ?? "",
+                    DealerId: Lng(body, "dealerId"),
+                    RepairOrderCode: S(body, "repairOrderCode", "refDocNo"),
+                    DefectCategory: S(body, "defectCategory") ?? "Lỗi sản xuất",
+                    QtyAffected: (int)Dec(body, "qtyAffected", "defectQty", "qty"),
+                    ClaimAmount: Dec(body, "claimAmount"),
+                    EvidenceNotes: S(body, "evidenceNotes", "defectReason", "notes"));
                 return Results.Ok(await svc.CreateQualityClaimAsync(dto));
             }
             catch (Exception ex) { return HandleErr(ex); }

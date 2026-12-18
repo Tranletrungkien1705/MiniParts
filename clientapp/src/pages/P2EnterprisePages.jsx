@@ -849,12 +849,32 @@ export function QualityRecallAndEInvoicePage({ setSubbarActions, flash }) {
               {
                 key: 'act',
                 label: 'Xử lý',
-                render: r => (r.status !== 'Settled' && r.status !== 'Rejected' && r.status !== 'Closed') ? (
-                  <div className="row" style={{ gap: 6 }}>
-                    <button type="button" className="btn xs" disabled={busy} onClick={() => resolveClaim(r, 'Settled')}>Đã giải quyết</button>
-                    <button type="button" className="btn xs ghost" disabled={busy} onClick={() => resolveClaim(r, 'Rejected')}>Từ chối</button>
-                  </div>
-                ) : 'Hoàn tất',
+                render: r => {
+                  if (r.status === 'Submitted') {
+                    return (
+                      <div className="row" style={{ gap: 6 }}>
+                        <button type="button" className="btn xs" disabled={busy} onClick={() => resolveClaim(r, 'Inspecting')}>Tiếp nhận giám định</button>
+                        <button type="button" className="btn xs ghost" disabled={busy} onClick={() => resolveClaim(r, 'Rejected')}>Từ chối</button>
+                      </div>
+                    );
+                  }
+                  if (r.status === 'Inspecting') {
+                    return (
+                      <div className="row" style={{ gap: 6 }}>
+                        <button type="button" className="btn xs" disabled={busy} onClick={() => resolveClaim(r, 'Approved')}>Phê duyệt</button>
+                        <button type="button" className="btn xs ghost" disabled={busy} onClick={() => resolveClaim(r, 'Rejected')}>Từ chối</button>
+                      </div>
+                    );
+                  }
+                  if (r.status === 'Approved') {
+                    return (
+                      <div className="row" style={{ gap: 6 }}>
+                        <button type="button" className="btn xs" disabled={busy} onClick={() => resolveClaim(r, 'Settled')}>Đã giải quyết</button>
+                      </div>
+                    );
+                  }
+                  return 'Hoàn tất';
+                },
               },
             ]}
             rows={claims}
