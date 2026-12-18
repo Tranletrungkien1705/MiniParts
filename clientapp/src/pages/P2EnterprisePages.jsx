@@ -505,12 +505,7 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
     if (!skuQuery.trim()) return;
     setBusy(true);
     try {
-      let res = null;
-      try {
-        res = await api.get(`/api/p2/supersessions?sku=${encodeURIComponent(skuQuery.trim())}`);
-      } catch {
-        res = await api.get(`/api/v1/supersession/trace/${encodeURIComponent(skuQuery.trim())}`);
-      }
+      const res = await api.get(`/api/v1/supersession/trace/${encodeURIComponent(skuQuery.trim())}`);
       setSuperResult(res);
     } catch (err) {
       flash?.(false, err.message);
