@@ -12,6 +12,7 @@ import {
   splitMediaList,
 } from '../api';
 import { Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
+import { VersionHistoryDrawer } from '../components/AuditDiffComponents';
 import { VinaImageUploader } from '../vinacore-ui';
 
 const EMPTY_PART = {
@@ -53,6 +54,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(EMPTY_PART);
   const [saving, setSaving] = useState(false);
+  const [auditSku, setAuditSku] = useState(null);
 
   async function load() {
     try {
@@ -332,6 +334,9 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
                   </td>
                   <td className="right" onClick={(e) => e.stopPropagation()}>
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
+                      <button type="button" className="btn xs ghost" onClick={() => setAuditSku(p.sku)}>
+                        Diff
+                      </button>
                       <button type="button" className="btn xs ghost" onClick={() => openEdit(p)}>
                         Sửa
                       </button>
@@ -578,6 +583,15 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           </form>
         </Modal>
       )}
+
+      <VersionHistoryDrawer
+        open={Boolean(auditSku)}
+        onClose={() => setAuditSku(null)}
+        entityType="Part"
+        entityId={auditSku}
+        title={`Lịch sử thay đổi phụ tùng · ${auditSku || ''}`}
+        flash={flash}
+      />
     </>
   );
 }

@@ -32,6 +32,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IActorContext, ActorContext>();
+builder.Services.AddScoped<IAuditTrailService, AuditTrailService>();
 builder.Services.AddScoped<IInventoryLedgerService, InventoryLedgerService>();
 builder.Services.AddScoped<IPartsService, PartsService>();
 builder.Services.AddScoped<ISupplyChainService, SupplyChainService>();
@@ -474,7 +475,8 @@ app.MapGet("/api/v1/cycle-counts", async (ISupplyChainService sc, string? status
     Results.Ok(await sc.ListCycleCountsAsync(status))).RequireAuthorization();
 app.MapGet("/api/v1/cycle-counts/{countNo}", async (string countNo, ISupplyChainService sc) =>
 {
-    var r = await sc.GetCycleCountAsync(countNo);
+    var resolved = await sc.ResolveCycleCountNoAsync(countNo) ?? countNo;
+    var r = await sc.GetCycleCountAsync(resolved);
     return r is null ? Results.NotFound(new { countNo }) : Results.Ok(r);
 }).RequireAuthorization();
 app.MapPost("/api/v1/cycle-counts", async (CreateCycleCountDto dto, ISupplyChainService sc) =>
@@ -486,7 +488,8 @@ app.MapPost("/api/v1/cycle-counts/{countNo}/start", async (string countNo, ISupp
 {
     try
     {
-        var r = await sc.StartCycleCountAsync(countNo);
+        var resolved = await sc.ResolveCycleCountNoAsync(countNo) ?? countNo;
+        var r = await sc.StartCycleCountAsync(resolved);
         return r is null ? Results.NotFound(new { countNo }) : Results.Ok(r);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
@@ -495,7 +498,8 @@ app.MapPost("/api/v1/cycle-counts/{countNo}/submit", async (string countNo, Subm
 {
     try
     {
-        var r = await sc.SubmitCycleCountAsync(countNo, dto);
+        var resolved = await sc.ResolveCycleCountNoAsync(countNo) ?? countNo;
+        var r = await sc.SubmitCycleCountAsync(resolved, dto);
         return r is null ? Results.NotFound(new { countNo }) : Results.Ok(r);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
@@ -504,7 +508,8 @@ app.MapPost("/api/v1/cycle-counts/{countNo}/approve", async (string countNo, App
 {
     try
     {
-        var r = await sc.ApproveCycleCountAsync(countNo, dto);
+        var resolved = await sc.ResolveCycleCountNoAsync(countNo) ?? countNo;
+        var r = await sc.ApproveCycleCountAsync(resolved, dto);
         return r is null ? Results.NotFound(new { countNo }) : Results.Ok(r);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
@@ -605,6 +610,7 @@ app.MapControllers();
 app.MapWave2Endpoints();
 app.MapPpptEndpoints();
 app.MapP2Endpoints();
+app.MapReplenishmentAndAuditEndpoints();
 app.MapApprovalMatrixEndpoints(conn);
 app.MapVinaConsentEndpoints();
 app.MapVinaCopilotEndpoints();

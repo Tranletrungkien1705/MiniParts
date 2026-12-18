@@ -120,6 +120,7 @@ export const NAV_GROUPS = [
       { path: '/pppt/accounting-bo', icon: BookLock, label: 'Khóa kỳ, Bút toán sổ cái & Hàng đặt thiếu chờ bổ sung', group: 'Phân phối & Kế toán' },
       { path: '/pppt/masters-security', icon: ShieldCheck, label: 'Phân quyền kho, Chữ ký số & Hóa đơn điện tử', group: 'Phân phối & Kế toán' },
       { path: '/approval-matrix', icon: ShieldCheck, label: 'Ma trận Duyệt đa cấp', group: 'Phân phối & Kế toán' },
+      { path: '/audit-trail', icon: History, label: 'Nhật ký Kiểm toán & Diff cấp trường', group: 'Phân phối & Kế toán' },
     ],
   },
   {
@@ -156,6 +157,8 @@ export function Layout({
   const [apiKeyInput, setApiKeyInput] = useState(localStorage.getItem('miniparts_apikey') || 'demo-parts');
 
   const currentItem = ALL_ITEMS.find((it) => it.path === location.pathname)
+    || (location.pathname === '/replenishment' ? ALL_ITEMS.find((it) => it.path === '/operations/reorder') : null)
+    || (location.pathname === '/cycle-counts' ? ALL_ITEMS.find((it) => it.path === '/operations/cycle-counts') : null)
     || (location.pathname.startsWith('/pppt/price-') ? ALL_ITEMS.find((it) => it.path === '/pppt/pricing-requests') : null)
     || (location.pathname.startsWith('/pppt/stock-out') || location.pathname.startsWith('/pppt/shipping-notes') ? ALL_ITEMS.find((it) => it.path === '/pppt/warehouse-shipping') : null)
     || (location.pathname.startsWith('/pppt/purchase-invoices') ? ALL_ITEMS.find((it) => it.path === '/pppt/purchase-invoices') : null)

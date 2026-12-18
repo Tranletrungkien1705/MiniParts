@@ -33,6 +33,24 @@ public record SubmitCycleCountLineDto(string Sku, int CountedQty, string? Reason
 public record SubmitCycleCountDto(List<SubmitCycleCountLineDto> Lines, string? Note = null);
 public record ApproveCycleCountDto(string? ApprovedBy = null, bool Approve = true, string? Note = null);
 
+public record ReplenishmentPoOverrideDto(string Sku, int Qty, decimal? UnitCost = null);
+public record GenerateReplenishmentPoDto(
+    List<string>? Skus = null,
+    string? SupplierCode = null,
+    string? WarehouseCode = null,
+    string? Note = null,
+    List<ReplenishmentPoOverrideDto>? Overrides = null);
+public record UpdateReorderPointItemDto(
+    string Sku,
+    int? MinStock = null,
+    int? ReorderPoint = null,
+    int? MaxStock = null,
+    int? SafetyStock = null,
+    int? LeadTimeDays = null,
+    string? PreferredSupplierCode = null,
+    string? AbcClass = null);
+public record UpdateReorderPointsBatchDto(List<UpdateReorderPointItemDto> Items);
+
 public interface ISupplyChainService
 {
     // Master Data
@@ -88,6 +106,13 @@ public interface ISupplyChainService
     Task<object?> StartCycleCountAsync(string countNo);
     Task<object?> SubmitCycleCountAsync(string countNo, SubmitCycleCountDto dto);
     Task<object?> ApproveCycleCountAsync(string countNo, ApproveCycleCountDto dto);
+    Task<string?> ResolveCycleCountNoAsync(string idOrCountNo);
+
+    // 4B. Auto-Replenishment Planner & Reorder Rules
+    Task<object> GetReplenishmentSuggestionsAsync(string? warehouseCode = null, string? supplierCode = null, string? abcClass = null, string? q = null, bool belowRopOnly = true);
+    Task<object> GenerateReplenishmentPoAsync(GenerateReplenishmentPoDto? dto = null);
+    Task<object> ListReorderPointsAsync(string? q = null, string? warehouseCode = null, string? abcClass = null);
+    Task<object> UpdateReorderPointsAsync(UpdateReorderPointsBatchDto dto);
 
     // 5. BI Reports
     Task<object> ReportValuationAbcAsync(string? warehouse = null, string? category = null);
@@ -99,11 +124,13 @@ public sealed class SupplyChainService(
     AppDbContext db,
     ITenantContext tenant,
     IActorContext? actor = null,
-    IInventoryLedgerService? ledger = null) : ISupplyChainService
+    IInventoryLedgerService? ledger = null,
+    IAuditTrailService? audit = null) : ISupplyChainService
 {
     private Guid Org => tenant.OrgId;
     private readonly IActorContext _actor = actor ?? new ActorContext();
     private readonly IInventoryLedgerService _ledger = ledger ?? new InventoryLedgerService(db, tenant, actor ?? new ActorContext());
+    private readonly IAuditTrailService _audit = audit ?? new AuditTrailService(db, tenant, actor ?? new ActorContext());
 
     private void RecordMove(Part p, string type, int delta, string refNo, string warehouseCode, string note, string by = "Hệ thống")
     {
@@ -1256,6 +1283,18 @@ public sealed class SupplyChainService(
         if (cc.Status is not (CycleCountStatus.Scheduled or CycleCountStatus.Counting or CycleCountStatus.Rejected))
             throw new InvalidOperationException($"Phiếu {cc.CountNo} ở trạng thái {cc.Status} — không thể nộp kết quả đếm.");
 
+        var beforeSnap = new
+        {
+            status = cc.Status.ToString(),
+            cc.WarehouseCode,
+            cc.BlindCount,
+            cc.TotalSystemQty,
+            cc.TotalCountedQty,
+            cc.TotalVarianceQty,
+            cc.TotalVarianceValue,
+            cc.Note
+        };
+
         var lines = await db.CycleCountLines.Where(l => l.OrgId == Org && l.CycleCountId == cc.Id).ToListAsync();
         var lineMap = lines.ToDictionary(l => l.Sku, StringComparer.OrdinalIgnoreCase);
 
@@ -1277,7 +1316,20 @@ public sealed class SupplyChainService(
         cc.Status = CycleCountStatus.Submitted;
         cc.SubmittedAt = DateTime.Now;
         await db.SaveChangesAsync();
-        return new { cc.CountNo, status = cc.Status.ToString(), cc.TotalVarianceQty, cc.TotalVarianceValue };
+
+        var afterSnap = new
+        {
+            status = cc.Status.ToString(),
+            cc.WarehouseCode,
+            cc.BlindCount,
+            cc.TotalSystemQty,
+            cc.TotalCountedQty,
+            cc.TotalVarianceQty,
+            cc.TotalVarianceValue,
+            cc.Note
+        };
+        await _audit.RecordAuditAsync("CycleCount", cc.CountNo, $"Kiểm kê {cc.WarehouseCode}", "SubmitCounts", "Nộp kết quả kiểm đếm", beforeSnap, afterSnap, cc.Note ?? $"Nộp {dto.Lines.Count} dòng kiểm đếm");
+        return new { cc.Id, cc.CountNo, status = cc.Status.ToString(), cc.TotalSystemQty, cc.TotalCountedQty, cc.TotalVarianceQty, cc.TotalVarianceValue };
     }
 
     public async Task<object?> ApproveCycleCountAsync(string countNo, ApproveCycleCountDto dto)
@@ -1296,6 +1348,19 @@ public sealed class SupplyChainService(
             _actor.EnsureMakerNotChecker(cc.CreatedBy, $"Phiếu kiểm kê {cc.CountNo}");
         }
 
+        var beforeSnap = new
+        {
+            status = cc.Status.ToString(),
+            cc.WarehouseCode,
+            cc.BlindCount,
+            cc.TotalSystemQty,
+            cc.TotalCountedQty,
+            cc.TotalVarianceQty,
+            cc.TotalVarianceValue,
+            cc.ApprovedBy,
+            cc.Note
+        };
+
         // Unfreeze bins in scope
         var lines = await db.CycleCountLines.Where(l => l.OrgId == Org && l.CycleCountId == cc.Id).ToListAsync();
         var binCodes = lines.Where(l => l.LocationBin != null).Select(l => l.LocationBin!).Distinct().ToList();
@@ -1309,8 +1374,21 @@ public sealed class SupplyChainService(
             cc.Status = CycleCountStatus.Rejected;
             if (!string.IsNullOrWhiteSpace(dto.Note)) cc.Note = dto.Note.Trim();
             await db.SaveChangesAsync();
+            var rejAfter = new
+            {
+                status = cc.Status.ToString(),
+                cc.WarehouseCode,
+                cc.BlindCount,
+                cc.TotalSystemQty,
+                cc.TotalCountedQty,
+                cc.TotalVarianceQty,
+                cc.TotalVarianceValue,
+                cc.ApprovedBy,
+                cc.Note
+            };
+            await _audit.RecordAuditAsync("CycleCount", cc.CountNo, $"Kiểm kê {cc.WarehouseCode}", "Reject", "Yêu cầu đếm lại kiểm kê", beforeSnap, rejAfter, dto.Note ?? "Từ chối kết quả kiểm đếm");
             await tx.CommitAsync();
-            return new { cc.CountNo, status = cc.Status.ToString() };
+            return new { cc.Id, cc.CountNo, status = cc.Status.ToString() };
         }
 
         var parts = await db.Parts.Where(p => p.OrgId == Org && lines.Select(x => x.Sku).Contains(p.Sku)).ToDictionaryAsync(p => p.Sku);
@@ -1346,9 +1424,381 @@ public sealed class SupplyChainService(
         cc.Status = CycleCountStatus.Approved;
         cc.ApprovedBy = _actor.IsHttpRequest ? _actor.ActorId : (string.IsNullOrWhiteSpace(dto.ApprovedBy) ? _actor.ActorId : dto.ApprovedBy.Trim());
         cc.ApprovedAt = DateTime.Now;
+        if (!string.IsNullOrWhiteSpace(dto.Note)) cc.Note = dto.Note.Trim();
+        await db.SaveChangesAsync();
+
+        var afterSnap = new
+        {
+            status = cc.Status.ToString(),
+            cc.WarehouseCode,
+            cc.BlindCount,
+            cc.TotalSystemQty,
+            cc.TotalCountedQty,
+            cc.TotalVarianceQty,
+            cc.TotalVarianceValue,
+            cc.ApprovedBy,
+            cc.Note
+        };
+        await _audit.RecordAuditAsync("CycleCount", cc.CountNo, $"Kiểm kê {cc.WarehouseCode}", "PostVariance", "Chốt chênh lệch kiểm kê & hạch toán sổ kho", beforeSnap, afterSnap, dto.Note ?? $"Chênh lệch {cc.TotalVarianceQty} đơn vị");
+
+        await tx.CommitAsync();
+        return new { cc.Id, cc.CountNo, status = cc.Status.ToString(), cc.TotalSystemQty, cc.TotalCountedQty, cc.TotalVarianceQty, cc.TotalVarianceValue, cc.ApprovedBy, cc.ApprovedAt };
+    }
+
+    public async Task<string?> ResolveCycleCountNoAsync(string idOrCountNo)
+    {
+        var key = idOrCountNo.Trim();
+        if (long.TryParse(key, out var id))
+        {
+            var byId = await db.CycleCountSheets.AsNoTracking().Where(x => x.OrgId == Org && x.Id == id).Select(x => x.CountNo).FirstOrDefaultAsync();
+            if (byId is not null) return byId;
+        }
+        return await db.CycleCountSheets.AsNoTracking().Where(x => x.OrgId == Org && x.CountNo == key).Select(x => x.CountNo).FirstOrDefaultAsync();
+    }
+
+    // ===== 4B. AUTO-REPLENISHMENT PLANNER & REORDER RULES =====
+    public async Task<object> GetReplenishmentSuggestionsAsync(
+        string? warehouseCode = null,
+        string? supplierCode = null,
+        string? abcClass = null,
+        string? q = null,
+        bool belowRopOnly = true)
+    {
+        var onOrderBySku = await db.PurchaseOrderLines.AsNoTracking()
+            .Join(
+                db.PurchaseOrders.AsNoTracking().Where(po => po.OrgId == Org && (
+                    po.Status == PurchaseOrderStatus.Draft ||
+                    po.Status == PurchaseOrderStatus.Approved ||
+                    po.Status == PurchaseOrderStatus.Ordered ||
+                    po.Status == PurchaseOrderStatus.PartiallyReceived)),
+                l => l.PurchaseOrderId,
+                po => po.Id,
+                (l, po) => new { l.Sku, Pending = l.OrderedQty - l.ReceivedQty })
+            .GroupBy(x => x.Sku)
+            .Select(g => new { Sku = g.Key, Qty = g.Sum(x => x.Pending) })
+            .ToDictionaryAsync(x => x.Sku, x => x.Qty, StringComparer.OrdinalIgnoreCase);
+
+        var suppliers = await db.Suppliers.AsNoTracking()
+            .Where(s => s.OrgId == Org)
+            .ToDictionaryAsync(s => s.Code, s => s, StringComparer.OrdinalIgnoreCase);
+
+        var query = db.Parts.AsNoTracking().Where(p => p.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(warehouseCode) && !string.Equals(warehouseCode.Trim(), "ALL", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(p => p.WarehouseCode == warehouseCode.Trim().ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(supplierCode))
+            query = query.Where(p => p.PreferredSupplierCode == supplierCode.Trim().ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(abcClass))
+            query = query.Where(p => p.AbcClass == abcClass.Trim().ToUpperInvariant());
+
+        var parts = await query.OrderBy(p => p.Sku).ToListAsync();
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var kw = q.Trim().ToLowerInvariant();
+            parts = parts.Where(p =>
+                p.Sku.ToLowerInvariant().Contains(kw) ||
+                p.Name.ToLowerInvariant().Contains(kw) ||
+                (p.OemCode ?? "").ToLowerInvariant().Contains(kw) ||
+                (p.PreferredSupplierCode ?? "").ToLowerInvariant().Contains(kw)).ToList();
+        }
+
+        var suggestions = parts.Select(p =>
+        {
+            var onOrder = onOrderBySku.TryGetValue(p.Sku, out var oq) ? Math.Max(0, oq) : 0;
+            var available = Math.Max(0, p.StockQty - p.ReservedQty);
+            var netPosition = available + onOrder;
+            var needsReorder = netPosition <= p.ReorderPoint || p.StockQty <= p.MinStock;
+            var rawSuggested = Math.Max(p.MaxStock - netPosition, p.MinStock * 2 - p.StockQty);
+            var suggestedQty = needsReorder ? Math.Max(1, Math.Max(10, rawSuggested)) : 0;
+            var supCode = string.IsNullOrWhiteSpace(p.PreferredSupplierCode) ? "NCC-MOBIS" : p.PreferredSupplierCode!;
+            suppliers.TryGetValue(supCode, out var sup);
+
+            var urgency = available <= 0 || available < p.MinStock
+                ? "Critical"
+                : netPosition <= p.MinStock
+                    ? "High"
+                    : netPosition <= p.ReorderPoint
+                        ? "Medium"
+                        : "Normal";
+
+            return new
+            {
+                p.Id,
+                p.Sku,
+                p.OemCode,
+                p.Name,
+                p.Category,
+                p.Unit,
+                p.WarehouseCode,
+                p.LocationBin,
+                preferredSupplierCode = supCode,
+                supplierName = sup?.Name ?? supCode,
+                supplierLeadTimeDays = sup?.LeadTimeDays ?? p.LeadTimeDays,
+                p.AbcClass,
+                p.XyzClass,
+                p.AduQty,
+                p.SafetyStock,
+                p.LeadTimeDays,
+                p.StockQty,
+                p.ReservedQty,
+                availableQty = available,
+                onOrderQty = onOrder,
+                netPosition,
+                p.MinStock,
+                p.ReorderPoint,
+                p.MaxStock,
+                deficit = Math.Max(0, p.ReorderPoint - netPosition),
+                needsReorder,
+                urgency,
+                suggestedOrderQty = suggestedQty,
+                p.CostPrice,
+                estimatedCost = suggestedQty * p.CostPrice
+            };
+        })
+        .Where(x => !belowRopOnly || x.needsReorder)
+        .OrderByDescending(x => x.urgency == "Critical" ? 3 : x.urgency == "High" ? 2 : x.urgency == "Medium" ? 1 : 0)
+        .ThenByDescending(x => x.estimatedCost)
+        .ToList();
+
+        return new
+        {
+            count = suggestions.Count,
+            criticalCount = suggestions.Count(x => x.urgency == "Critical"),
+            highCount = suggestions.Count(x => x.urgency == "High"),
+            totalSuggestedQty = suggestions.Sum(x => x.suggestedOrderQty),
+            totalEstimatedCost = suggestions.Sum(x => x.estimatedCost),
+            items = suggestions
+        };
+    }
+
+    public async Task<object> GenerateReplenishmentPoAsync(GenerateReplenishmentPoDto? dto = null)
+    {
+        var onOrderBySku = await db.PurchaseOrderLines.AsNoTracking()
+            .Join(
+                db.PurchaseOrders.AsNoTracking().Where(po => po.OrgId == Org && (
+                    po.Status == PurchaseOrderStatus.Draft ||
+                    po.Status == PurchaseOrderStatus.Approved ||
+                    po.Status == PurchaseOrderStatus.Ordered ||
+                    po.Status == PurchaseOrderStatus.PartiallyReceived)),
+                l => l.PurchaseOrderId,
+                po => po.Id,
+                (l, po) => new { l.Sku, Pending = l.OrderedQty - l.ReceivedQty })
+            .GroupBy(x => x.Sku)
+            .Select(g => new { Sku = g.Key, Qty = g.Sum(x => x.Pending) })
+            .ToDictionaryAsync(x => x.Sku, x => x.Qty, StringComparer.OrdinalIgnoreCase);
+
+        var overrideMap = (dto?.Overrides ?? [])
+            .Where(o => !string.IsNullOrWhiteSpace(o.Sku))
+            .ToDictionary(o => o.Sku.Trim().ToUpperInvariant(), o => o, StringComparer.OrdinalIgnoreCase);
+
+        var skuFilter = (dto?.Skus ?? [])
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim().ToUpperInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var ovSku in overrideMap.Keys) skuFilter.Add(ovSku);
+
+        var allParts = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org).ToListAsync();
+        List<Part> candidates;
+        if (skuFilter.Count > 0)
+        {
+            candidates = allParts.Where(p => skuFilter.Contains(p.Sku)).ToList();
+        }
+        else
+        {
+            candidates = allParts.Where(p =>
+            {
+                var onOrder = onOrderBySku.TryGetValue(p.Sku, out var q) ? q : 0;
+                var net = Math.Max(0, p.StockQty - p.ReservedQty) + onOrder;
+                return net <= p.ReorderPoint || p.StockQty <= p.MinStock;
+            }).ToList();
+        }
+
+        if (!string.IsNullOrWhiteSpace(dto?.SupplierCode))
+        {
+            var sup = dto.SupplierCode.Trim().ToUpperInvariant();
+            candidates = candidates.Where(p => string.Equals(p.PreferredSupplierCode ?? "NCC-MOBIS", sup, StringComparison.OrdinalIgnoreCase)).ToList();
+        }
+
+        if (candidates.Count == 0)
+            throw new InvalidOperationException("Không có phụ tùng nào thỏa điều kiện sinh đơn mua hàng nháp (Draft PO).");
+
+        var targetWh = string.IsNullOrWhiteSpace(dto?.WarehouseCode) ? "KHO-PT01" : dto.WarehouseCode.Trim().ToUpperInvariant();
+        var note = string.IsNullOrWhiteSpace(dto?.Note)
+            ? "Sinh tự động từ Bảng hoạch định tái đặt hàng (Replenishment Planner)"
+            : dto.Note.Trim();
+
+        var created = new List<object>();
+        foreach (var grp in candidates.GroupBy(p => string.IsNullOrWhiteSpace(p.PreferredSupplierCode) ? "NCC-MOBIS" : p.PreferredSupplierCode!.Trim().ToUpperInvariant()))
+        {
+            var lines = grp.Select(p =>
+            {
+                var onOrder = onOrderBySku.TryGetValue(p.Sku, out var q) ? q : 0;
+                var avail = Math.Max(0, p.StockQty - p.ReservedQty);
+                var defaultQty = Math.Max(10, p.MaxStock - (avail + onOrder));
+                if (overrideMap.TryGetValue(p.Sku, out var ov))
+                {
+                    var qty = Math.Max(1, ov.Qty);
+                    return new PoLineDto(p.Sku, qty, ov.UnitCost ?? p.CostPrice);
+                }
+                return new PoLineDto(p.Sku, defaultQty, p.CostPrice);
+            }).ToList();
+
+            var res = await CreatePurchaseOrderAsync(new CreatePoDto(grp.Key, targetWh, lines, note, null, true));
+            created.Add(res);
+
+            var poNoProp = res.GetType().GetProperty("PoNo")?.GetValue(res)?.ToString() ?? "";
+            var grandTotalVal = res.GetType().GetProperty("GrandTotal")?.GetValue(res);
+            await _audit.RecordAuditAsync(
+                "PurchaseOrder",
+                poNoProp,
+                $"Đơn mua hàng nháp {grp.Key}",
+                "GeneratePO",
+                "Sinh đơn mua hàng nháp từ tái đặt ROP",
+                new { status = (string?)null, supplierCode = grp.Key, lineCount = 0 },
+                new { status = "Draft", supplierCode = grp.Key, warehouseCode = targetWh, lineCount = lines.Count, grandTotal = grandTotalVal },
+                note);
+        }
+
+        return new { createdCount = created.Count, orders = created };
+    }
+
+    public async Task<object> ListReorderPointsAsync(string? q = null, string? warehouseCode = null, string? abcClass = null)
+    {
+        var query = db.Parts.AsNoTracking().Where(p => p.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(warehouseCode) && !string.Equals(warehouseCode.Trim(), "ALL", StringComparison.OrdinalIgnoreCase))
+            query = query.Where(p => p.WarehouseCode == warehouseCode.Trim().ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(abcClass))
+            query = query.Where(p => p.AbcClass == abcClass.Trim().ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var kw = $"%{q.Trim()}%";
+            query = db.Database.IsNpgsql()
+                ? query.Where(p => EF.Functions.ILike(p.Sku, kw) || EF.Functions.ILike(p.Name, kw) || (p.OemCode != null && EF.Functions.ILike(p.OemCode, kw)))
+                : query.Where(p => EF.Functions.Like(p.Sku, kw) || EF.Functions.Like(p.Name, kw) || (p.OemCode != null && EF.Functions.Like(p.OemCode, kw)));
+        }
+
+        var parts = await query.OrderBy(p => p.Sku).Take(500).ToListAsync();
+        return new
+        {
+            count = parts.Count,
+            items = parts.Select(p => new
+            {
+                p.Id,
+                p.Sku,
+                p.OemCode,
+                p.Name,
+                p.Category,
+                p.Unit,
+                p.WarehouseCode,
+                p.LocationBin,
+                p.PreferredSupplierCode,
+                p.AbcClass,
+                p.XyzClass,
+                p.AduQty,
+                p.SafetyStock,
+                p.MinStock,
+                p.ReorderPoint,
+                p.MaxStock,
+                p.LeadTimeDays,
+                p.StockQty,
+                p.ReservedQty,
+                availableQty = Math.Max(0, p.StockQty - p.ReservedQty),
+                p.CostPrice,
+                p.UpdatedAt
+            }).ToList()
+        };
+    }
+
+    public async Task<object> UpdateReorderPointsAsync(UpdateReorderPointsBatchDto dto)
+    {
+        if (dto?.Items is null || dto.Items.Count == 0)
+            throw new InvalidOperationException("Cần ít nhất 1 dòng quy tắc tái đặt hàng để cập nhật.");
+
+        var skus = dto.Items
+            .Where(i => !string.IsNullOrWhiteSpace(i.Sku))
+            .Select(i => i.Sku.Trim().ToUpperInvariant())
+            .Distinct()
+            .ToList();
+        var parts = await db.Parts
+            .Where(p => p.OrgId == Org && skus.Contains(p.Sku))
+            .ToDictionaryAsync(p => p.Sku, StringComparer.OrdinalIgnoreCase);
+
+        if (parts.Count == 0)
+            throw new InvalidOperationException("Không tìm thấy mã phụ tùng nào khớp danh sách cập nhật.");
+
+        var updated = new List<object>();
+        await using var tx = await db.Database.BeginTransactionAsync();
+        foreach (var item in dto.Items)
+        {
+            if (string.IsNullOrWhiteSpace(item.Sku)) continue;
+            var sku = item.Sku.Trim().ToUpperInvariant();
+            if (!parts.TryGetValue(sku, out var p)) continue;
+
+            var beforeSnap = AuditTrailService.BuildReorderRuleAuditSnapshot(p);
+
+            if (item.MinStock.HasValue)
+            {
+                if (item.MinStock.Value < 0) throw new InvalidOperationException($"MinStock của {sku} không được âm.");
+                p.MinStock = item.MinStock.Value;
+            }
+            if (item.ReorderPoint.HasValue)
+            {
+                if (item.ReorderPoint.Value < 0) throw new InvalidOperationException($"Điểm đặt lại ROP của {sku} không được âm.");
+                p.ReorderPoint = item.ReorderPoint.Value;
+            }
+            if (item.MaxStock.HasValue)
+            {
+                if (item.MaxStock.Value < p.MinStock) throw new InvalidOperationException($"MaxStock của {sku} phải >= MinStock ({p.MinStock}).");
+                p.MaxStock = item.MaxStock.Value;
+            }
+            else if (p.MaxStock < p.MinStock)
+            {
+                p.MaxStock = p.MinStock;
+            }
+
+            if (item.SafetyStock.HasValue)
+            {
+                if (item.SafetyStock.Value < 0) throw new InvalidOperationException($"SafetyStock của {sku} không được âm.");
+                p.SafetyStock = item.SafetyStock.Value;
+            }
+            if (item.LeadTimeDays.HasValue)
+            {
+                if (item.LeadTimeDays.Value < 1) throw new InvalidOperationException($"LeadTimeDays của {sku} phải >= 1 ngày.");
+                p.LeadTimeDays = item.LeadTimeDays.Value;
+            }
+            if (item.PreferredSupplierCode != null)
+                p.PreferredSupplierCode = string.IsNullOrWhiteSpace(item.PreferredSupplierCode) ? null : item.PreferredSupplierCode.Trim().ToUpperInvariant();
+            if (item.AbcClass is "A" or "B" or "C")
+                p.AbcClass = item.AbcClass;
+
+            p.UpdatedAt = DateTime.Now;
+            var afterSnap = AuditTrailService.BuildReorderRuleAuditSnapshot(p);
+            await _audit.RecordAuditAsync(
+                "ReorderRule",
+                p.Sku,
+                p.Name,
+                "UpdateReorderRule",
+                "Cập nhật quy tắc tái đặt hàng (Min/ROP/Max)",
+                beforeSnap,
+                afterSnap,
+                $"Cập nhật Min={p.MinStock}, ROP={p.ReorderPoint}, Max={p.MaxStock}, Safety={p.SafetyStock}");
+
+            updated.Add(new
+            {
+                p.Sku,
+                p.Name,
+                p.MinStock,
+                p.ReorderPoint,
+                p.MaxStock,
+                p.SafetyStock,
+                p.LeadTimeDays,
+                p.PreferredSupplierCode,
+                p.AbcClass
+            });
+        }
         await db.SaveChangesAsync();
         await tx.CommitAsync();
-        return new { cc.CountNo, status = cc.Status.ToString(), cc.TotalVarianceQty, cc.TotalVarianceValue, cc.ApprovedBy, cc.ApprovedAt };
+        return new { updatedCount = updated.Count, items = updated };
     }
 
     // ===== 5. BI REPORTS =====

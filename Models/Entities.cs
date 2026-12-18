@@ -672,3 +672,23 @@ public sealed class SalesReturnLine
     public string Condition { get; set; } = "Good"; // Good | Quarantine
     public decimal LineRefund { get; set; }
 }
+
+/// <summary>Nhật ký kiểm toán cấp trường (Before / After Field-Level Audit Diff).</summary>
+public sealed class EntityAuditLog
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string EntityType { get; set; } = ""; // Part | ReorderRule | CycleCount | PurchaseOrder
+    public string EntityId { get; set; } = "";
+    public string? EntityLabel { get; set; }
+    public string Action { get; set; } = "Update"; // Create | Update | AdjustStock | UpdateReorderRule | PostVariance | GeneratePO | Approve | Reject | Delete
+    public string ActionLabel { get; set; } = "Cập nhật";
+    public string Actor { get; set; } = "system";
+    public string ActorRole { get; set; } = "Admin";
+    public string BeforeJson { get; set; } = "{}";
+    public string AfterJson { get; set; } = "{}";
+    public string FieldChangesJson { get; set; } = "[]";
+    public int ChangedFieldCount { get; set; }
+    public string? Note { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}

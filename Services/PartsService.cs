@@ -57,11 +57,13 @@ public sealed class PartsService(
     AppDbContext db,
     ITenantContext tenant,
     IActorContext? actor = null,
-    IInventoryLedgerService? ledger = null) : IPartsService
+    IInventoryLedgerService? ledger = null,
+    IAuditTrailService? audit = null) : IPartsService
 {
     private Guid Org => tenant.OrgId;
     private readonly IActorContext _actor = actor ?? new ActorContext();
     private readonly IInventoryLedgerService _ledger = ledger ?? new InventoryLedgerService(db, tenant, actor ?? new ActorContext());
+    private readonly IAuditTrailService _audit = audit ?? new AuditTrailService(db, tenant, actor ?? new ActorContext());
 
     private void RecordMove(Part p, string type, int delta, string? refNo, string? note, string? by = null, string? warehouseCode = null)
     {
@@ -109,6 +111,8 @@ public sealed class PartsService(
         var sku = dto.Sku.Trim().ToUpperInvariant();
         await using var tx = await db.Database.BeginTransactionAsync();
         var p = await db.Parts.FirstOrDefaultAsync(x => x.OrgId == Org && x.Sku == sku);
+        object? beforeSnap = p is null ? null : AuditTrailService.BuildPartAuditSnapshot(p);
+        var isCreate = p is null;
         if (p is null)
         {
             var min = Math.Max(0, dto.MinStock ?? 10);
@@ -170,6 +174,16 @@ public sealed class PartsService(
             p.UpdatedAt = DateTime.Now;
         }
         await db.SaveChangesAsync();
+        var afterSnap = AuditTrailService.BuildPartAuditSnapshot(p);
+        await _audit.RecordAuditAsync(
+            "Part",
+            p.Sku,
+            p.Name,
+            isCreate ? "Create" : "Update",
+            isCreate ? "Tạo mới phụ tùng OEM" : "Cập nhật thông tin phụ tùng",
+            beforeSnap,
+            afterSnap,
+            isCreate ? $"Khởi tạo SKU {p.Sku}" : $"Cập nhật hồ sơ phụ tùng {p.Sku}");
         await tx.CommitAsync();
         return MapPart(p);
     }
@@ -181,8 +195,11 @@ public sealed class PartsService(
         if (p is null) return false;
         if (p.ReservedQty > 0)
             throw new InvalidOperationException($"Không thể xóa {sku} vì đang có {p.ReservedQty} {p.Unit} giữ chỗ cho Xưởng/Đơn hàng.");
+        var beforeSnap = AuditTrailService.BuildPartAuditSnapshot(p);
+        var name = p.Name;
         db.Parts.Remove(p);
         await db.SaveChangesAsync();
+        await _audit.RecordAuditAsync("Part", sku, name, "Delete", "Xóa phụ tùng khỏi danh mục", beforeSnap, null, $"Đã xóa SKU {sku}");
         return true;
     }
 
@@ -241,12 +258,15 @@ public sealed class PartsService(
         if (_actor.IsHttpRequest && adjustValue > 2_000_000m)
             _actor.EnsureRole("Điều chỉnh tồn kho giá trị lớn (> 2 triệu)", "Admin", "WarehouseManager", "ChiefAccountant");
 
+        var beforeSnap = new { p.Sku, p.StockQty, p.ReservedQty, p.WarehouseCode, p.LocationBin };
         var docRef = string.IsNullOrWhiteSpace(refNo) ? await _ledger.NextSequenceAsync("ADJ") : refNo.Trim();
         await _ledger.ApplyStockAsync(
             p, p.WarehouseCode, p.LocationBin, "DEFAULT", "Good",
             qtyDelta: delta, reservedDelta: 0,
             movementType: delta >= 0 ? "IN" : "OUT",
             unitCost: p.CostPrice, refNo: docRef, note: note ?? "Điều chỉnh tồn kho");
+        var afterSnap = new { p.Sku, p.StockQty, p.ReservedQty, p.WarehouseCode, p.LocationBin };
+        await _audit.RecordAuditAsync("Part", p.Sku, p.Name, "AdjustStock", "Điều chỉnh tồn kho", beforeSnap, afterSnap, $"{docRef}: {note ?? "Điều chỉnh tồn kho"}");
         await tx.CommitAsync();
         return new { p.Sku, p.StockQty, lowStock = p.StockQty <= p.MinStock };
     }
@@ -260,8 +280,11 @@ public sealed class PartsService(
         if (p is null) return null;
         var wh = string.IsNullOrWhiteSpace(dto.WarehouseCode) ? p.WarehouseCode : dto.WarehouseCode.Trim().ToUpperInvariant();
         await _ledger.EnsureWarehouseScopeAsync(wh, requireApprove: false);
+        var beforeSnap = new { p.Sku, p.StockQty, p.ReservedQty, p.WarehouseCode, p.LocationBin };
         var refNo = string.IsNullOrWhiteSpace(dto.RefNo) ? await _ledger.NextSequenceAsync("NK") : dto.RefNo.Trim();
         await _ledger.ApplyStockAsync(p, wh, p.LocationBin, "DEFAULT", "Good", dto.Qty, 0, "IN", p.CostPrice, refNo, dto.Note ?? "Nhập kho phụ tùng");
+        var afterSnap = new { p.Sku, p.StockQty, p.ReservedQty, p.WarehouseCode, p.LocationBin };
+        await _audit.RecordAuditAsync("Part", p.Sku, p.Name, "AdjustStock", $"Nhập kho +{dto.Qty}", beforeSnap, afterSnap, $"{refNo}: {dto.Note ?? "Nhập kho phụ tùng"}");
         await tx.CommitAsync();
         return new { p.Sku, p.Name, added = dto.Qty, p.StockQty, refNo, lowStock = p.StockQty <= p.MinStock };
     }
@@ -275,8 +298,11 @@ public sealed class PartsService(
         if (p is null) return null;
         var wh = string.IsNullOrWhiteSpace(dto.WarehouseCode) ? p.WarehouseCode : dto.WarehouseCode.Trim().ToUpperInvariant();
         await _ledger.EnsureWarehouseScopeAsync(wh, requireApprove: false);
+        var beforeSnap = new { p.Sku, p.StockQty, p.ReservedQty, p.WarehouseCode, p.LocationBin };
         var refNo = string.IsNullOrWhiteSpace(dto.RefNo) ? await _ledger.NextSequenceAsync("XK") : dto.RefNo.Trim();
         await _ledger.ApplyStockAsync(p, wh, p.LocationBin, "DEFAULT", "Good", -dto.Qty, 0, "OUT", p.CostPrice, refNo, dto.Note ?? "Xuất kho phụ tùng");
+        var afterSnap = new { p.Sku, p.StockQty, p.ReservedQty, p.WarehouseCode, p.LocationBin };
+        await _audit.RecordAuditAsync("Part", p.Sku, p.Name, "AdjustStock", $"Xuất kho -{dto.Qty}", beforeSnap, afterSnap, $"{refNo}: {dto.Note ?? "Xuất kho phụ tùng"}");
         await tx.CommitAsync();
         return new { p.Sku, p.Name, issued = dto.Qty, p.StockQty, refNo, lowStock = p.StockQty <= p.MinStock };
     }

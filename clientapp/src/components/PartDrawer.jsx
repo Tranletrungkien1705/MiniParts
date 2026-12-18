@@ -11,6 +11,7 @@ import {
   splitMediaList,
 } from '../api';
 import { Drawer, StatusBadge } from './UiComponents';
+import { VersionHistoryDrawer } from './AuditDiffComponents';
 
 export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash }) {
   const [detail, setDetail] = useState(null);
@@ -21,6 +22,7 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
   const [imageDraft, setImageDraft] = useState('');
   const [mediaDraft, setMediaDraft] = useState('');
   const [savingMedia, setSavingMedia] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
 
   async function load() {
     if (!sku) return;
@@ -159,6 +161,9 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
                 <span className="badge primary">Nhóm {detail.abcClass}</span>
                 {detail.requiresCoreReturn && <span className="badge warning">Bắt buộc thu hồi xác Core</span>}
                 {detail.isHazmat && <span className="badge danger">Hóa chất / Pin (Hazmat)</span>}
+                <button type="button" className="btn ghost xs" onClick={() => setAuditOpen(true)}>
+                  Lịch sử thay đổi (Diff)
+                </button>
               </div>
             </div>
           </div>
@@ -311,6 +316,15 @@ export function PartDrawer({ sku, showHistory = true, onClose, onMutated, flash 
           </>)}
         </>
       ) : null}
+
+      <VersionHistoryDrawer
+        open={auditOpen}
+        onClose={() => setAuditOpen(false)}
+        entityType="Part"
+        entityId={detail?.sku || sku}
+        title={`Lịch sử kiểm toán · ${detail?.sku || sku}`}
+        flash={flash}
+      />
     </Drawer>
   );
 }

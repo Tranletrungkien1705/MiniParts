@@ -9,8 +9,8 @@ import { VinaRowDetailHost } from './vinacore-ui/index.js';
 import { DashboardPage } from './pages/DashboardPage';
 import { PartsMasterPage } from './pages/PartsMasterPage';
 import { CategoriesMasterPage, DealersMasterPage, SuppliersMasterPage, WarehousesBinsPage } from './pages/MasterDataPages';
-import { PurchaseOrdersPage, ReorderPage } from './pages/PurchaseFlowPages';
-import { CycleCountPage, TransfersPage, WorkshopReqPage } from './pages/OperationsFlowPages';
+import { PurchaseOrdersPage } from './pages/PurchaseFlowPages';
+import { TransfersPage, WorkshopReqPage } from './pages/OperationsFlowPages';
 import { B2BOrdersPage, MovementsPage } from './pages/B2BAndMovementsPages';
 import { ReportAgingPage, ReportStockoutPage, ReportValuationAbcPage } from './pages/BiReportsPages';
 import { CoreReturnsPage, GrnReceivingPage } from './pages/GrnCorePages';
@@ -31,6 +31,9 @@ import {
 } from './pages/P2EnterprisePages';
 import { PpptDocumentDetailPage } from './pages/PpptDocumentDetailPage';
 const ApprovalMatrixPage = React.lazy(() => import('./pages/ApprovalMatrixPage'));
+const ReplenishmentPlannerPage = React.lazy(() => import('./pages/ReplenishmentPlannerPage'));
+const CycleCountSessionPage = React.lazy(() => import('./pages/CycleCountSessionPage'));
+const AuditInspectorPage = React.lazy(() => import('./pages/AuditInspectorPage'));
 
 function AppInner() {
   const location = useLocation();
@@ -275,13 +278,16 @@ function AppInner() {
       >
         <Routes key={refreshTick}>
           <Route path="/" element={<DashboardPage {...pageProps} />} />
-          <Route path="/operations/reorder" element={<ReorderPage {...pageProps} />} />
+          <Route path="/replenishment" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Hoạch định tái đặt hàng...</div>}><ReplenishmentPlannerPage {...pageProps} /></React.Suspense>} />
+          <Route path="/operations/reorder" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Hoạch định tái đặt hàng...</div>}><ReplenishmentPlannerPage {...pageProps} /></React.Suspense>} />
           <Route path="/operations/purchase-orders" element={<PurchaseOrdersPage {...pageProps} />} />
           <Route path="/operations/grn" element={<GrnReceivingPage {...pageProps} />} />
           <Route path="/operations/workshop" element={<WorkshopReqPage {...pageProps} />} />
           <Route path="/operations/core-returns" element={<CoreReturnsPage {...pageProps} />} />
           <Route path="/operations/transfers" element={<TransfersPage {...pageProps} />} />
-          <Route path="/operations/cycle-counts" element={<CycleCountPage {...pageProps} />} />
+          <Route path="/cycle-counts" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Phiên kiểm kê chu kỳ...</div>}><CycleCountSessionPage {...pageProps} /></React.Suspense>} />
+          <Route path="/operations/cycle-counts" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Phiên kiểm kê chu kỳ...</div>}><CycleCountSessionPage {...pageProps} /></React.Suspense>} />
+          <Route path="/audit-trail" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Nhật ký Kiểm toán Diff...</div>}><AuditInspectorPage {...pageProps} /></React.Suspense>} />
           <Route path="/operations/b2b-orders" element={<B2BOrdersPage {...pageProps} />} />
           <Route path="/operations/movements" element={<MovementsPage {...pageProps} />} />
           <Route path="/master/parts" element={<PartsMasterPage {...pageProps} />} />

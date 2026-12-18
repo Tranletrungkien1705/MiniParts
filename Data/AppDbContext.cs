@@ -44,6 +44,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<CoreReturn> CoreReturns => Set<CoreReturn>();
     public DbSet<SalesReturn> SalesReturns => Set<SalesReturn>();
     public DbSet<SalesReturnLine> SalesReturnLines => Set<SalesReturnLine>();
+    public DbSet<EntityAuditLog> EntityAuditLogs => Set<EntityAuditLog>();
 
     // P0 & P1 PPPT DMS Parts Enterprise Modules
     public DbSet<DocumentSequence> DocumentSequences => Set<DocumentSequence>();
@@ -118,6 +119,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<GoodsReceipt>().HasIndex(x => new { x.OrgId, x.GrnNo }).IsUnique();
         b.Entity<CoreReturn>().HasIndex(x => new { x.OrgId, x.CoreNo }).IsUnique();
         b.Entity<SalesReturn>().HasIndex(x => new { x.OrgId, x.RmaNo }).IsUnique();
+        b.Entity<EntityAuditLog>().HasIndex(x => new { x.OrgId, x.EntityType, x.EntityId });
+        b.Entity<EntityAuditLog>().HasIndex(x => new { x.OrgId, x.CreatedAtUtc });
 
         b.Entity<DocumentSequence>().HasIndex(x => new { x.OrgId, x.DocType, x.PeriodYm }).IsUnique();
         b.Entity<UserWarehouseScope>().HasIndex(x => new { x.OrgId, x.UserEmail, x.WarehouseCode }).IsUnique();
