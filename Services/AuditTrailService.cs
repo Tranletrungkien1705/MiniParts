@@ -224,6 +224,7 @@ public sealed class AuditTrailService(
         page = Math.Max(1, page);
 
         var rows = await query
+            .AsNoTracking()
             .OrderByDescending(x => x.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
