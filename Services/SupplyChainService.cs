@@ -582,7 +582,7 @@ public sealed class SupplyChainService(
             .GroupBy(x => x.Sku).Select(g => new { Sku = g.Key, Qty = g.Sum(x => x.Pending) })
             .ToDictionaryAsync(x => x.Sku, x => x.Qty, StringComparer.OrdinalIgnoreCase);
 
-        var lowParts = await db.Parts.Where(p => p.OrgId == Org && (p.StockQty <= p.MinStock || (p.StockQty - p.ReservedQty) <= p.ReorderPoint)).ToListAsync();
+        var lowParts = await db.Parts.AsNoTracking().Where(p => p.OrgId == Org && (p.StockQty <= p.MinStock || (p.StockQty - p.ReservedQty) <= p.ReorderPoint)).ToListAsync();
         var candidates = lowParts.Where(p =>
         {
             var onOrder = onOrderBySku.TryGetValue(p.Sku, out var q) ? q : 0;
