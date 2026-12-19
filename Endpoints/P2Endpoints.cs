@@ -597,13 +597,58 @@ public static class P2Endpoints
             catch (Exception ex) { return HandleErr(ex); }
         });
 
-        g.MapGet("/putaway-suggestions", async (IP2EnterpriseService svc, long? warehouseId, long? partId, int? qty) =>
+        g.MapGet("/putaway-suggestions", async (IP2EnterpriseService svc, AppDbContext db, ITenantContext tenant, long? warehouseId, long? partId, int? qty) =>
         {
             try
             {
-                var whId = warehouseId ?? 1;
-                var pId = partId ?? 1;
-                return Results.Ok(await svc.SuggestPutawayBinsAsync(whId, pId, qty ?? 10));
+                var wh = warehouseId.HasValue
+                    ? await db.Warehouses.AsNoTracking().FirstOrDefaultAsync(w => w.OrgId == tenant.OrgId && w.Id == warehouseId.Value)
+                    : await db.Warehouses.AsNoTracking().Where(w => w.OrgId == tenant.OrgId)
+                        .OrderByDescending(w => w.IsDefault).ThenBy(w => w.Id).FirstOrDefaultAsync();
+                if (wh is null) return Results.Ok(Array.Empty<object>());
+
+                Part? part = null;
+                int defaultQty = 10;
+                if (partId.HasValue)
+                {
+                    part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == tenant.OrgId && p.Id == partId.Value);
+                }
+                else
+                {
+                    var stockBal = await db.PartBinBalances.AsNoTracking()
+                        .Where(b => b.OrgId == tenant.OrgId && b.WarehouseCode == wh.Code && b.StockCondition == "Good" && b.QtyOnHand - b.QtyReserved > 0)
+                        .OrderByDescending(b => b.QtyOnHand - b.QtyReserved)
+                        .FirstOrDefaultAsync();
+                    if (stockBal is not null)
+                    {
+                        part = await db.Parts.AsNoTracking().FirstOrDefaultAsync(p => p.OrgId == tenant.OrgId && p.Sku == stockBal.PartSku);
+                        defaultQty = Math.Min(10, Math.Max(1, stockBal.QtyOnHand - stockBal.QtyReserved));
+                    }
+                    part ??= await db.Parts.AsNoTracking().Where(p => p.OrgId == tenant.OrgId).OrderBy(p => p.Id).FirstOrDefaultAsync();
+                }
+                if (part is null) return Results.Ok(Array.Empty<object>());
+
+                var effectiveQty = qty is > 0 ? qty.Value : defaultQty;
+                var suggestions = await svc.SuggestPutawayBinsAsync(wh.Id, part.Id, effectiveQty);
+                return Results.Ok(suggestions.Select(s => new
+                {
+                    s.BinId,
+                    s.WarehouseCode,
+                    s.BinCode,
+                    SuggestedBinCode = s.BinCode,
+                    s.ZoneCode,
+                    s.BinType,
+                    s.OccupancyPct,
+                    s.ExistingQtyOfPart,
+                    s.EarliestExpiryDate,
+                    s.Reason,
+                    s.Score,
+                    PartId = part.Id,
+                    PartSku = part.Sku,
+                    PartName = part.Name,
+                    Qty = effectiveQty,
+                    Status = "Pending"
+                }));
             }
             catch (Exception ex) { return HandleErr(ex); }
         });

@@ -342,6 +342,23 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
   const [skuQuery, setSkuQuery] = useState('58101-OLD');
   const [superResult, setSuperResult] = useState(null);
 
+  const normalizeWave = (raw) => {
+    const b = raw?.batch || raw || {};
+    const lines = raw?.lines || [];
+    return {
+      ...b,
+      batch: raw?.batch || b,
+      lines,
+      id: b.id,
+      waveNo: b.waveCode || b.waveNo || (b.id != null ? `#${b.id}` : '—'),
+      warehouseCode: b.warehouseCode || (b.warehouseId != null ? `KHO-${b.warehouseId}` : '—'),
+      pickerName: b.assignedPicker || b.pickerName || '—',
+      pickedCount: b.pickedLines ?? b.pickedCount ?? 0,
+      totalLines: b.totalLines ?? lines.length ?? 0,
+      status: b.status || 'Open',
+    };
+  };
+
   const load = useCallback(async () => {
     const [p, w, k] = await Promise.all([
       safeGetList('/api/p2/putaway-suggestions'),
@@ -349,7 +366,7 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
       safeGetList('/api/p2/kits'),
     ]);
     setPutaways(p);
-    setWaves(w);
+    setWaves(w.map(normalizeWave));
     setKits(k);
   }, []);
 
@@ -381,16 +398,23 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
   }, [tab, waves, kits, setSubbarActions]);
 
   async function confirmPutaway(item) {
+    const sku = item.partSku || item.sku || item.partCode;
+    const qty = Number(item.qty);
+    if (!sku || !Number.isFinite(qty) || qty <= 0) {
+      flash?.(false, 'Thiếu mã phụ tùng hoặc số lượng cất hàng hợp lệ.');
+      return;
+    }
     setBusy(true);
     try {
       await api.post('/api/p2/putaway-suggestions/confirm', {
         binId: item.binId,
-        partSku: item.partSku || item.sku || item.partCode || 'PT-OIL-5W30',
+        partId: item.partId,
+        partSku: sku,
         suggestedBinCode: item.suggestedBinCode || item.binCode,
         warehouseCode: item.warehouseCode || waveForm.warehouseCode,
-        qty: Number(item.qty ?? 10),
+        qty,
       });
-      flash?.(true, `Đã xác nhận cất hàng ${item.partSku} lên kệ ${item.suggestedBinCode || item.binCode}.`);
+      flash?.(true, `Đã xác nhận cất hàng ${sku} lên kệ ${item.suggestedBinCode || item.binCode}.`);
       await load();
     } catch (err) {
       flash?.(false, err.message);
@@ -648,22 +672,32 @@ export function SmartWarehouseAndKitPage({ setSubbarActions, flash }) {
               <input placeholder="Nhập số khung xe (17 ký tự, VD: RLH...)" value={vinQuery} onChange={e => setVinQuery(e.target.value)} />
               <button type="submit" className="btn" disabled={busy}>Tra cứu</button>
             </form>
-            {vinResult ? (
-              <div>
-                <div style={{ marginBottom: 10 }}>
-                  <strong>Dòng xe:</strong> {vinResult.modelName || vinResult.vehicleModel || 'Không xác định'} · <strong>Đời xe:</strong> {vinResult.modelYear || '—'}
+            {vinResult ? (() => {
+              const veh = vinResult.matchedVehicles?.[0];
+              const vehicleLabel = veh
+                ? `${veh.brand ? `${veh.brand} ` : ''}${veh.modelName || ''}`.trim()
+                : (vinResult.modelName || vinResult.vehicleModel || 'Không xác định');
+              const yearLabel = veh && (veh.yearFrom || veh.yearTo)
+                ? `${veh.yearFrom || ''}${veh.yearTo && veh.yearTo !== veh.yearFrom ? ` - ${veh.yearTo}` : ''}`
+                : (vinResult.modelYear || '—');
+              const partRows = vinResult.matchedParts || vinResult.parts || vinResult.compatibleParts || vinResult.items || [];
+              return (
+                <div>
+                  <div style={{ marginBottom: 10 }}>
+                    <strong>Dòng xe:</strong> {vehicleLabel || 'Không xác định'} · <strong>Đời xe:</strong> {yearLabel}
+                  </div>
+                  <DataTable
+                    columns={[
+                      { key: 'sku', label: 'Mã phụ tùng', render: r => r.sku || r.partSku || '—' },
+                      { key: 'name', label: 'Tên phụ tùng', render: r => r.name || r.partName || '—' },
+                      { key: 'position', label: 'Vị trí lắp đặt', render: r => r.position || r.notes || (Array.isArray(r.fitmentModels) && r.fitmentModels.length ? r.fitmentModels.join(', ') : r.matchSource || '—') },
+                    ]}
+                    rows={partRows}
+                    empty={<EmptyState text="Không tìm thấy phụ tùng tương thích cho số khung xe này." />}
+                  />
                 </div>
-                <DataTable
-                  columns={[
-                    { key: 'partSku', label: 'Mã phụ tùng', render: r => r.partSku || r.sku },
-                    { key: 'partName', label: 'Tên phụ tùng', render: r => r.partName || r.name },
-                    { key: 'position', label: 'Vị trí lắp đặt', render: r => r.position || r.notes || '—' },
-                  ]}
-                  rows={vinResult.parts || vinResult.compatibleParts || vinResult.items || []}
-                  empty={<EmptyState text="Không tìm thấy phụ tùng tương thích cho số khung xe này." />}
-                />
-              </div>
-            ) : (
+              );
+            })() : (
               <EmptyState text="Nhập số khung xe (VIN) để tra cứu danh sách phụ tùng tương thích." />
             )}
           </div>
