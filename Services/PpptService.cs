@@ -121,9 +121,17 @@ public sealed class PpptService(
     private Guid Org => tenant.OrgId;
 
     // ===== MASTER DATA PPPT =====
+    // Danh sách phân quyền kho chứa email nhân viên: chỉ người quản lý phân quyền xem hết, người khác thấy dòng của mình.
+    private IQueryable<UserWarehouseScope> VisibleScopes()
+    {
+        var all = actor.HasAnyRole("Admin", "WarehouseManager");
+        var me = (actor.ActorEmail ?? "").Trim().ToLowerInvariant();
+        return db.UserWarehouseScopes.AsNoTracking().Where(x => x.OrgId == Org && (all || x.UserEmail == me));
+    }
+
     public async Task<object> ListUserWarehouseScopesAsync(string? email = null, string? warehouse = null)
     {
-        var q = db.UserWarehouseScopes.AsNoTracking().Where(x => x.OrgId == Org);
+        var q = VisibleScopes();
         if (!string.IsNullOrWhiteSpace(email)) q = q.Where(x => x.UserEmail.Contains(email));
         if (!string.IsNullOrWhiteSpace(warehouse)) q = q.Where(x => x.WarehouseCode == warehouse || x.WarehouseCode == "*");
         var items = await q.OrderBy(x => x.UserEmail).ThenBy(x => x.WarehouseCode).ToListAsync();
@@ -134,6 +142,8 @@ public sealed class PpptService(
     {
         actor.EnsureRole("Phân quyền kho (MstUserMapInventory)", "Admin", "WarehouseManager");
         var email = dto.UserEmail.Trim().ToLowerInvariant();
+        if (!actor.HasAnyRole("Admin") && string.Equals(email, actor.ActorEmail?.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Bạn không tự đổi được quyền kho của chính mình. Hãy nhờ quản trị viên.");
         var wh = string.IsNullOrWhiteSpace(dto.WarehouseCode) ? "KHO-PT01" : dto.WarehouseCode.Trim().ToUpperInvariant();
         var item = await db.UserWarehouseScopes.FirstOrDefaultAsync(x => x.OrgId == Org && x.UserEmail == email && x.WarehouseCode == wh);
         if (item is null)
@@ -171,7 +181,7 @@ public sealed class PpptService(
         var shipMethods = await db.CarrierMasters.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.Code).ToListAsync();
         var certs = await db.OrgDigitalCerts.AsNoTracking().Where(x => x.OrgId == Org).OrderByDescending(x => x.IsDefault).ThenBy(x => x.CertCode).ToListAsync();
         var einvConfig = await db.EInvoiceSysConfigs.AsNoTracking().FirstOrDefaultAsync(x => x.OrgId == Org);
-        var userScopes = await db.UserWarehouseScopes.AsNoTracking().Where(x => x.OrgId == Org).OrderBy(x => x.UserEmail).ToListAsync();
+        var userScopes = await VisibleScopes().OrderBy(x => x.UserEmail).ToListAsync();
         return new { invTypes, invLevels, channels, stockOutTypes, shipMethods, certs, einvConfig, userScopes };
     }
 
@@ -1469,7 +1479,7 @@ public sealed class PpptService(
     public async Task<object> RunPriceSyncJob4BlocksAsync(RunPriceSyncJobDto? dto = null, CancellationToken ct = default)
     {
         var started = DateTime.UtcNow;
-        var tid = started.ToString("yyyyMMdd.HHmmss");
+        var tid = started.ToString("yyyyMMdd.HHmmssfff");
         var logs = new List<string> { $"[{tid}] Bắt đầu DMSJob_SyncForInvPrdPrice (4 khối độc lập, retry tối đa 3 lần)" };
         int totalAttempts = 0;
 
@@ -1533,7 +1543,7 @@ public sealed class PpptService(
             Block3SendDmsStatus = b3.Status, Block3Count = b3.Count,
             Block4SendMailStatus = b4.Status,
             TotalAttempts = totalAttempts,
-            EmailNotified = true,
+            EmailNotified = false,
             LogDetail = string.Join("\n", logs),
             StartedAt = started,
             FinishedAt = DateTime.UtcNow

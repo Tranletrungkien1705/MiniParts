@@ -150,5 +150,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<PartQualityClaim>().HasIndex(x => new { x.TenantId, x.ClaimCode }).IsUnique();
         b.Entity<PartRecallCampaign>().HasIndex(x => new { x.TenantId, x.RecallCode }).IsUnique();
         b.Entity<IssuedEInvoice>().HasIndex(x => new { x.TenantId, x.InvoiceNo }).IsUnique();
+
+        // Chỉ một lượt thắng khi hai yêu cầu cùng đổi tồn hoặc trạng thái: UPDATE kèm giá trị cũ, lệch thì DbUpdateConcurrencyException.
+        foreach (var p in b.Model.GetEntityTypes().SelectMany(e => e.GetProperties()).Where(p => p.Name is "QtyOnHand" or "QtyReserved" or "Status" or "LastNumber"))
+            p.IsConcurrencyToken = true;
     }
 }

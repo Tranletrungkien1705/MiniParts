@@ -685,6 +685,12 @@ public sealed class Wave2SupplyService(
         var pr = await db.PurchaseRequisitions.FirstOrDefaultAsync(x => x.OrgId == Org && x.PrNo == prNo.Trim());
         if (pr is null) return null;
         if (pr.Status != "Draft") throw new InvalidOperationException($"PR {pr.PrNo} ở trạng thái {pr.Status} — không thể duyệt.");
+        if (_actor.IsHttpRequest)
+        {
+            _actor.EnsureRole("Duyệt đề xuất mua hàng (PR)", "Admin", "PurchasingManager", "ChiefAccountant");
+            _actor.EnsureMakerNotChecker(pr.RequestedBy, $"Đề xuất mua hàng {pr.PrNo}");
+            approvedBy = _actor.ActorId; // người duyệt là người đăng nhập, không nhận tên tự khai
+        }
         pr.Status = "Approved";
         pr.ApprovedBy = string.IsNullOrWhiteSpace(approvedBy) ? "Giám đốc Chuỗi cung ứng" : approvedBy.Trim();
         pr.ApprovedAt = DateTime.Now;

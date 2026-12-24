@@ -1,0 +1,25 @@
+/* Màu riêng của MiniParts: xanh thép dập. */
+html:root:root {
+  --vc-brand: #305eb7;
+  --vc-brand-dk: #24478b;
+  --vc-brand-soft: #f3f6fb;
+  --vc-tint: #f3f6fb;
+  --vc-canvas: #f9fafb;
+  --vc-line: #e2e5ec;
+  --vc-line-strong: #cbd1dc;
+  --brand: #305eb7;
+  --brand-hover: #24478b;
+  --brand-soft: #f3f6fb;
+  --brand-border: #bfcbe3;
+  --vsky-brand: #305eb7;
+  --vsky-brand-hover: #24478b;
+  --vefx-brand: #305eb7;
+}
+html body .vsky-topbar, html body .vsky-shell { --vsky-brand: #305eb7; --vsky-brand-hover: #24478b; }
+html body .vc-copilot-fab { background: #305eb7 !important; }
+/* Điện thoại: nhường chỗ cho nút mở menu, nếu không thanh trên đẩy nó ra khỏi màn hình */
+@media (max-width: 560px) {
+  html body .vsky-topbar-left { flex: 0 0 auto; overflow: visible; }
+  html body .vsky-topbar :is(.vefx-trigger-btn, .vrbac-btn, .vsky-brand-name, .vsky-brand-sub) { display: none !important; }
+}
+html body .vc-wf-chain-node.done .vc-wf-chain-no { background: #e5ebf5; }

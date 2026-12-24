@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
 import './index.css';
+import './brand.css';
 import App from './App';
 import { VinaI18nProvider } from './vinacore-ui/index.js';
 

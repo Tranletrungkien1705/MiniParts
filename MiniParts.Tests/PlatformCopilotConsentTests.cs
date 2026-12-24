@@ -90,10 +90,14 @@ public class PlatformCopilotConsentTests
             });
             Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
 
+            // Khách không xem được đồng thuận của người khác chỉ bằng mã tài khoản.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/consent/me?userId=u-parts-1")).StatusCode);
+
+            client.DefaultRequestHeaders.Add("X-Test-User", "u-parts-1");
             var ok = await client.PostAsJsonAsync("/api/v1/consent/accept", new
             {
                 userId = "u-parts-1",
-                email = "thukho@vinacore.vn",
+                email = "u-parts-1@vinacore.vn",
                 fullName = "Phạm Thủ Kho",
                 role = "ThuKho",
                 consentProfileAndLogin = true,

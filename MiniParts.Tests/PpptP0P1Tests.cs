@@ -32,6 +32,38 @@ public class PpptP0P1Tests
     private static JsonElement J(object? o) => JsonSerializer.SerializeToElement(o);
 
     [Fact]
+    public async Task QuanLyKho_KhongTuNangQuyenCuaMinh_VaVaiThapChiThayDongCuaMinh()
+    {
+        var (db, _, actor, _, _, _, _, pppt, _, conn) = await NewEnvAsync();
+        using (conn)
+        {
+            var before = await db.UserWarehouseScopes.CountAsync();
+            Assert.DoesNotContain(await db.UserWarehouseScopes.ToListAsync(), x => x.Role == "Admin");
+            actor.Roles = ["WarehouseManager"];
+            UpsertUserWarehouseScopeDto Dto(string email) => new(email, "Người thử", "*", "WarehouseManager", true, true, true, 1_000_000_000m, true);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => pppt.UpsertUserWarehouseScopeAsync(Dto(" MAKER@vinacore.vn")));
+            Assert.Equal(before, await db.UserWarehouseScopes.CountAsync());
+            await pppt.UpsertUserWarehouseScopeAsync(Dto("nguoi.khac@vinacore.vn"));
+            Assert.Equal(before + 1, J(await pppt.ListUserWarehouseScopesAsync()).GetProperty("count").GetInt32());
+            actor.Roles = ["Staff"];
+            Assert.Equal(0, J(await pppt.ListUserWarehouseScopesAsync()).GetProperty("count").GetInt32());
+        }
+    }
+
+    [Fact]
+    public async Task DuyetDeXuatMuaHang_CanDungVaiTro_VaGhiDungNguoiDangNhap()
+    {
+        var (_, _, actor, _, _, _, w2, _, _, conn) = await NewEnvAsync();
+        using (conn)
+        {
+            var prNo = J(await w2.CreatePrFromRopAsync("NCC-BOSCH")).GetProperty("items")[0].GetProperty("PrNo").GetString()!;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => w2.ApprovePurchaseRequisitionAsync(prNo, "Giám đốc"));
+            actor.Roles = ["PurchasingManager"];
+            Assert.Equal("maker@vinacore.vn", J(await w2.ApprovePurchaseRequisitionAsync(prNo, "Giám đốc")).GetProperty("ApprovedBy").GetString());
+        }
+    }
+
+    [Fact]
     public async Task P0_1_MakerNotChecker_And_RoleGuard_EnforcedOnPoAndPriceRequests()
     {
         var (db, _, actor, _, parts, sc, _, pppt, _, conn) = await NewEnvAsync();

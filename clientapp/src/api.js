@@ -210,7 +210,7 @@ export function viStatus(s) {
 export function splitMediaList(raw = '') {
   const s = String(raw || '').trim();
   if (!s) return [];
-  return s.split(/(?:\r?\n|;\s*(?=https?:|data:|\/)|,\s*(?=https?:|data:|\/))/i).map((x) => x.trim()).filter(Boolean);
+  return s.split(/(?:\r?\n|;\s*(?=https?:|data:|\/)|(?<!base64),\s*(?=https?:|data:|\/))/i).map((x) => x.trim()).filter(Boolean);
 }
 
 export function isVideoMediaSrc(src = '') {

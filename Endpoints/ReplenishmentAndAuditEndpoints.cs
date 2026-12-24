@@ -30,7 +30,7 @@ public static class ReplenishmentAndAuditEndpoints
         }
     }
 
-    public static void MapReplenishmentAndAuditEndpoints(this WebApplication app)
+    public static void MapReplenishmentAndAuditEndpoints(this IEndpointRouteBuilder app)
     {
         // ===== Auto-Replenishment & Reorder Rules =====
         app.MapGet("/api/v1/replenishment/suggestions", async (

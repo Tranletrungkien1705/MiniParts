@@ -1,3 +1,4 @@
+using MiniParts.Data;
 using MiniParts.Models;
 using MiniParts.Services;
 
@@ -9,10 +10,11 @@ public static class PpptEndpoints
     {
         UnauthorizedAccessException => Results.Json(new { error = ex.Message }, statusCode: 403),
         InvalidOperationException => Results.BadRequest(new { error = ex.Message }),
+        NullReferenceException or ArgumentNullException or Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException => throw ex, // RequiredFields và middleware 409 xử lý
         _ => Results.Problem(ex.Message)
     };
 
-    public static void MapPpptEndpoints(this WebApplication app)
+    public static void MapPpptEndpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/v1/pppt").RequireAuthorization();
 
@@ -21,14 +23,14 @@ public static class PpptEndpoints
 
         g.MapGet("/user-warehouses", async (IPpptService svc, string? email, string? warehouse) =>
             Results.Ok(await svc.ListUserWarehouseScopesAsync(email, warehouse)));
-        g.MapPost("/user-warehouses", async (UpsertUserWarehouseScopeDto dto, IPpptService svc) =>
+        g.MapPost("/user-warehouses", async (UpsertUserWarehouseScopeDto dto, IPpptService svc, IActorContext actor) =>
         {
-            try { return Results.Ok(await svc.UpsertUserWarehouseScopeAsync(dto)); }
+            try { actor.EnsureRole("Phân quyền kho cho người dùng", "WarehouseManager"); return Results.Ok(await svc.UpsertUserWarehouseScopeAsync(dto)); }
             catch (Exception ex) { return HandleErr(ex); }
         });
-        g.MapDelete("/user-warehouses/{id:long}", async (long id, IPpptService svc) =>
+        g.MapDelete("/user-warehouses/{id:long}", async (long id, IPpptService svc, IActorContext actor) =>
         {
-            try { return await svc.DeleteUserWarehouseScopeAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound(); }
+            try { actor.EnsureRole("Phân quyền kho cho người dùng", "WarehouseManager"); return await svc.DeleteUserWarehouseScopeAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound(); }
             catch (Exception ex) { return HandleErr(ex); }
         });
 

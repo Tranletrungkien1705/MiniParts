@@ -37,7 +37,7 @@ public sealed class DomainWorkflowE2ETests
             {
                 new("sub", uid.ToString()),
                 new("name", uid.ToString()),
-                new("email", $"{uid}@miniparts.vn")
+                new("email", uid.ToString().Contains('@') ? uid.ToString() : $"{uid}@miniparts.vn")
             };
             foreach (var role in rolesRaw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
@@ -90,6 +90,20 @@ public sealed class DomainWorkflowE2ETests
         var raw = await res.Content.ReadAsStringAsync();
         Assert.True(res.IsSuccessStatusCode, $"{step} failed ({(int)res.StatusCode}): {raw}");
         return JsonDocument.Parse(raw).RootElement.Clone();
+    }
+
+    [Fact]
+    public async Task EmailGhiCung_KhongCoVai_ChiDuocXem_VaiAdminVanDungDuoc()
+    {
+        await using var factory = CreateFactory(Path.Combine(Path.GetTempPath(), $"mp_role_{Guid.NewGuid():N}.db"));
+        using var client = factory.CreateClient();
+        const string email = "admin@vinacore.vn"; // email không được tự thành vai
+        object part = new { sku = "PT-VAI-01", name = "Lọc gió kiểm vai trò", unit = "Cái", price = 100_000m, stockQty = 1, costPrice = 50_000m, minStock = 1, warehouseCode = "KHO-PT01" };
+
+        Assert.Equal(HttpStatusCode.OK, (await client.SendAsync(AuthReq(HttpMethod.Get, "/api/parts", user: email, roles: ","))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(AuthReq(HttpMethod.Post, "/api/parts", part, email, ","))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.SendAsync(AuthReq(HttpMethod.Delete, "/api/p2/kit-boms/1", null, email, ","))).StatusCode);
+        await EnsureJsonOkAsync(await client.SendAsync(AuthReq(HttpMethod.Post, "/api/parts", part, email, "Admin")), "Vai Admin thêm phụ tùng");
     }
 
     [Fact]

@@ -955,10 +955,12 @@ public static class Seeder
 
         if (!await db.UserWarehouseScopes.AnyAsync(x => x.OrgId == org))
         {
+            // Quản trị lấy từ VINA_GLOBAL_ADMIN_EMAILS, không viết cứng email trong mã.
+            var admins = (Environment.GetEnvironmentVariable("VINA_GLOBAL_ADMIN_EMAILS") ?? "").ToLowerInvariant()
+                .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct();
+            db.UserWarehouseScopes.AddRange(admins.Select(email =>
+                new UserWarehouseScope { OrgId = org, UserEmail = email, FullName = email, WarehouseCode = "*", Role = "Admin", CanView = true, CanCreate = true, CanApprove = true, MaxOverrideAmount = 2_000_000_000m }));
             db.UserWarehouseScopes.AddRange(
-                new UserWarehouseScope { OrgId = org, UserEmail = "tltkien1705@gmail.com", FullName = "Trần Lê Trung Kiên", WarehouseCode = "*", Role = "Admin", CanView = true, CanCreate = true, CanApprove = true, MaxOverrideAmount = 2_000_000_000m },
-                new UserWarehouseScope { OrgId = org, UserEmail = "kientlt59@mmail.com", FullName = "Kiên TLT Admin", WarehouseCode = "*", Role = "Admin", CanView = true, CanCreate = true, CanApprove = true, MaxOverrideAmount = 2_000_000_000m },
-                new UserWarehouseScope { OrgId = org, UserEmail = "vun75584@gmail.com", FullName = "Vũ Nguyễn Admin", WarehouseCode = "*", Role = "Admin", CanView = true, CanCreate = true, CanApprove = true, MaxOverrideAmount = 2_000_000_000m },
                 new UserWarehouseScope { OrgId = org, UserEmail = "thukho.hn@vinacore.vn", FullName = "Nguyễn Văn Hùng (Thủ kho HN)", WarehouseCode = "KHO-PT01", Role = "WarehouseManager", CanView = true, CanCreate = true, CanApprove = true, MaxOverrideAmount = 100_000_000m },
                 new UserWarehouseScope { OrgId = org, UserEmail = "ketoantruong@vinacore.vn", FullName = "Phạm Minh Châu (Kế toán trưởng)", WarehouseCode = "*", Role = "ChiefAccountant", CanView = true, CanCreate = true, CanApprove = true, MaxOverrideAmount = 500_000_000m });
         }

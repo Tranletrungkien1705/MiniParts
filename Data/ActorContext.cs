@@ -90,15 +90,7 @@ public sealed class ActorContext : IActorContext
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        // Standard VinaCore admin accounts always receive Admin role if claim missing
-        if (roles.Count == 0 && (
-            ActorEmail.Equals("kientlt59@mmail.com", StringComparison.OrdinalIgnoreCase) ||
-            ActorEmail.Equals("tltkien1705@gmail.com", StringComparison.OrdinalIgnoreCase) ||
-            ActorEmail.Equals("vun75584@gmail.com", StringComparison.OrdinalIgnoreCase)))
-        {
-            roles.Add("Admin");
-        }
-        if (roles.Count == 0) roles.Add("Staff");
+        // Vai chỉ lấy từ phiên đã ký. Không có vai thì chỉ được xem (xem Program.cs), không suy ra vai từ email.
         Roles = roles;
     }
 }

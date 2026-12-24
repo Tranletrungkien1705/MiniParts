@@ -136,10 +136,11 @@ public static class P2Endpoints
     {
         UnauthorizedAccessException => Results.Json(new { error = ex.Message }, statusCode: 403),
         InvalidOperationException => Results.BadRequest(new { error = ex.Message }),
+        NullReferenceException or ArgumentNullException or Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException => throw ex, // RequiredFields và middleware 409 xử lý
         _ => Results.Problem(ex.Message)
     };
 
-    public static void MapP2Endpoints(this WebApplication app)
+    public static void MapP2Endpoints(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/p2").RequireAuthorization();
 

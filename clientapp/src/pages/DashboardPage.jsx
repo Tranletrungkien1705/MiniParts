@@ -1,9 +1,22 @@
-import React, { useEffect, useState } from 'react';
+/**
+ * DashboardPage.jsx: tường bánh răng. Mỗi bánh là một nhóm phụ tùng, to theo số tồn; bánh có đèn đỏ là nhóm còn mã dưới định mức.
+ */
+import React, { useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, downloadExport, fmtDT, fmtMoney, fmtNum } from '../api';
-import { SvgBarChart, SvgDonutChart, rd } from '../components/UiComponents';
+import { rd } from '../components/UiComponents';
 import { VinaWorkflowMap } from '../vinacore-ui/index.js';
+import { VinaScene } from '../scene/VinaScene.jsx';
+import { Part, useSources } from './useSources.jsx';
+import '@fontsource-variable/archivo/wght.css';
+import './dashboard.css';
 
+const SOURCES = {
+  stats: () => api('/api/stats'),
+  parts: () => api('/api/parts?pageSize=500'),
+  alerts: () => api('/api/parts/reorder-alerts'),
+  moves: () => api('/api/stock-card?take=8'),
+};
 const VI_MOVEMENT = {
   IN: ['Nhập kho (+)', 'success'],
   OUT: ['Xuất kho (-)', 'warning'],
@@ -19,66 +32,39 @@ const VI_MOVEMENT = {
   RMA_IN: ['Nhập hàng đại lý trả lại (+)', 'primary'],
 };
 
-function ViMovementBadge({ status }) {
-  const [label, cls] = VI_MOVEMENT[status] || [status || '—', 'secondary'];
-  return <span className={`badge ${cls}`}>{label}</span>;
-}
 
 export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
   const navigate = useNavigate();
-  const [stats, setStats] = useState(null);
-  const [moves, setMoves] = useState([]);
-  const [loading, setLoading] = useState(true);
-
-  async function load() {
-    setLoading(true);
-    try {
-      const [st, mv] = await Promise.all([api('/api/stats'), api('/api/stock-card?take=12')]);
-      setStats(st);
-      setMoves(mv.items || []);
-    } catch (e) {
-      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const { data, part } = useSources(SOURCES);
+  const stats = data.stats || {};
+  const parts = data.parts?.items || [];
+  const alerts = data.alerts?.items || [];
+  const moves = data.moves?.items || [];
 
   useEffect(() => {
+    const save = (url, name) => downloadExport(url, name).catch((e) => flash(false, e.message));
     setSubbarActions(
       <>
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={() => downloadExport('/api/v1/export/parts.xlsx', 'phu-tung-ton-kho.xlsx').catch((e) => flash(false, e.message))}
-        >
-          Xuất Excel tồn kho
-        </button>
-        <button
-          type="button"
-          className="btn ghost sm"
-          onClick={() => downloadExport('/api/v1/export/parts.pdf', 'bang-gia-ton-kho-phu-tung.pdf').catch((e) => flash(false, e.message))}
-        >
-          In PDF tồn kho
-        </button>
-        <button type="button" className="btn sm" onClick={() => navigate('/master/parts')}>
-          + Quản lý danh mục phụ tùng
-        </button>
-        <button type="button" className="btn ghost sm" onClick={() => navigate('/operations/reorder')}>
-          Cảnh báo điểm đặt hàng lại →
-        </button>
+        <button type="button" className="btn ghost sm" onClick={() => save('/api/v1/export/parts.xlsx', 'phu-tung-ton-kho.xlsx')}>Xuất Excel tồn kho</button>
+        <button type="button" className="btn ghost sm" onClick={() => save('/api/v1/export/parts.pdf', 'bang-gia-ton-kho-phu-tung.pdf')}>In PDF tồn kho</button>
       </>
     );
-    load();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (loading && !stats) return <div className="card muted">Đang tải dữ liệu điều hành...</div>;
-  if (!stats) return null;
+  const groups = useMemo(() => {
+    const m = new Map();
+    parts.forEach((p) => { const g = m.get(p.category) || { name: p.category, qty: 0, low: 0, skus: 0 }; g.qty += p.stockQty; g.skus += 1; if (p.lowStock) g.low += 1; m.set(p.category, g); });
+    return [...m.values()].sort((a, b) => b.qty - a.qty).slice(0, 8);
+  }, [data.parts]); // eslint-disable-line react-hooks/exhaustive-deps
+  const low = useMemo(() => alerts.filter((a) => a.stockQty <= a.minStock).sort((a, b) => a.stockQty / Math.max(1, a.minStock) - b.stockQty / Math.max(1, b.minStock)), [data.alerts]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const slices = [
-    { label: 'Đơn bản nháp', value: stats.ordersDraft || 0, color: '#d97706' },
-    { label: 'Đã xác nhận', value: stats.ordersConfirmed || 0, color: '#0284c7' },
-    { label: 'Đã xuất giao', value: stats.ordersShipped || 0, color: '#059669' },
-  ];
+  const todos = [
+    [(stats.ordersDraft || 0) + (stats.ordersConfirmed || 0), 'đơn đại lý chờ giao', '/operations/b2b-orders'],
+    [stats.workshopOpenCount, 'phiếu xưởng chờ phụ tùng', '/operations/workshop'],
+    [stats.poOpenCount, 'đơn mua chưa về đủ', '/operations/purchase-orders'],
+    [stats.transfersInTransitCount, 'chuyến điều chuyển trên đường', '/operations/transfers'],
+    [stats.cycleCountsOpenCount, 'phiên kiểm kê đang mở', '/operations/cycle-counts'],
+  ].filter(([n]) => n > 0);
 
   const partsPipelineSteps = [
     {
@@ -180,128 +166,61 @@ export function DashboardPage({ setSubbarActions, onOpenPart, flash }) {
   ];
 
   return (
-    <>
-      <VinaWorkflowMap
-        title="Quy trình chuỗi cung ứng phụ tùng chính hãng (7 bước đầu – cuối)"
-        subtitle="Theo dõi liền mạch từ Điểm đặt hàng lại → Đơn mua hàng → Kiểm tra chất lượng đầu vào & Cất kệ → Mã thay thế → Xuất xưởng & Bán sỉ đại lý → Trả hàng & Thu hồi xác cũ → Báo cáo Nhập - Xuất - Tồn."
-        steps={partsPipelineSteps}
-        activeStepId="parts-b1"
-        onSelectStep={(step) => step?.route && navigate(step.route)}
-      />
+    <div className="gw" data-dash="tap-chi">
+      <h1 className="gw-title">
+        {data.stats ? <><b>{fmtNum(stats.lowStockCount)}</b> <span>mã phụ tùng<br />dưới định mức</span></> : <Part of={part('stats')} height={170} />}
+      </h1>
 
-      <div className="kpi-grid">
-        <div className="kpi" onClick={() => navigate('/master/parts')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Tổng mã phụ tùng chính hãng</span>
-            <div className="kpi-icon">PT</div>
-          </div>
-          <div className="kpi-val">{fmtNum(stats.totalSkus)}</div>
-          <div className="kpi-sub">
-            Tồn vật lý: {fmtNum(stats.totalUnits)} · Giữ chỗ: {fmtNum(stats.reservedUnits)}
-          </div>
-        </div>
-
-        <div className="kpi" onClick={() => navigate('/reports/valuation-abc')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Giá trị vốn tồn kho (Bình quân)</span>
-            <div className="kpi-icon">₫</div>
-          </div>
-          <div className="kpi-val" style={{ color: 'var(--ok)' }}>
-            {fmtMoney(stats.inventoryCostValue)}
-          </div>
-          <div className="kpi-sub">Giá trị bán lẻ: {fmtMoney(stats.inventoryValue)}</div>
-        </div>
-
-        <div className="kpi" onClick={() => navigate('/operations/reorder')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Cảnh báo đặt hàng lại</span>
-            <div className="kpi-icon">!</div>
-          </div>
-          <div className="kpi-val" style={{ color: 'var(--err)' }}>
-            {stats.lowStockCount || 0} mã phụ tùng
-          </div>
-          <div className="kpi-sub">Hết hàng: {stats.outOfStockCount || 0} · Đơn mua đang mở: {stats.poOpenCount || 0}</div>
-        </div>
-
-        <div className="kpi" onClick={() => navigate('/operations/workshop')}>
-          <div className="kpi-top">
-            <span className="kpi-label">Vận hành xưởng &amp; kho</span>
-            <div className="kpi-icon">XS</div>
-          </div>
-          <div className="kpi-val">{stats.workshopOpenCount || 0} phiếu xưởng</div>
-          <div className="kpi-sub">
-            Đang điều chuyển: {stats.transfersInTransitCount || 0} · Kiểm kê mở: {stats.cycleCountsOpenCount || 0}
-          </div>
-        </div>
+      <div className="gw-grid">
+        <section className="gw-wall">
+          <VinaScene className="gw-scene" load={() => import('../scene/gearwall.js')} data={data.parts && groups} label="Tồn theo nhóm phụ tùng"
+            items={groups.map((g) => ({ label: g.name, note: `${fmtNum(g.qty)} tồn, ${g.skus} mã${g.low ? `, ${g.low} mã thiếu` : ''}` }))} onPick={() => navigate('/master/parts')} />
+          {part('parts').failed && <Part of={part('parts')} />}
+        </section>
+        <nav className="gw-todo" aria-label="Việc cần làm">
+          <h2>Đang chờ</h2>
+          <Part of={part('stats')} height={260}>
+            {todos.length === 0 ? <p>Không còn việc chờ.</p> : todos.map(([n, label, to]) => <button type="button" key={to} onClick={() => navigate(to)}><b>{fmtNum(n)}</b>{label}</button>)}
+          </Part>
+        </nav>
+        <Part of={part('stats')} height={90}>
+          <p className="gw-worth">Kho đang giữ <strong>{fmtMoney(stats.inventoryCostValue)}</strong> giá vốn trong {fmtNum(stats.totalUnits)} đơn vị hàng, {fmtNum(stats.reservedUnits)} đã giữ chỗ.</p>
+        </Part>
       </div>
 
-      <div className="charts-grid">
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">Số lượng tồn kho theo nhóm phụ tùng</h3>
-            <span className="muted">Đơn vị: cái / bộ / chai</span>
-          </div>
-          <SvgBarChart data={stats.byCategory || []} valueKey="qty" labelKey="category" formatVal={(v) => fmtNum(v)} />
-        </div>
+      <section className="gw-need">
+        <header><h2>Đặt thêm mã nào</h2><button type="button" onClick={() => navigate('/operations/reorder')}>Lập đề xuất mua</button></header>
+        <Part of={part('alerts')} height={300}>
+          {low.length === 0 ? <p>Mọi mã đều trên định mức.</p> : (
+            <ul>{low.slice(0, 6).map((p) => (
+              <li key={p.sku} onClick={() => onOpenPart(p.sku)}>
+                <strong>{p.name}</strong><small>{p.sku}, kệ {p.locationBin || 'chưa xếp'}</small>
+                <i style={{ '--w': `${Math.min(100, (p.stockQty / Math.max(1, p.maxStock)) * 100)}%`, '--min': `${Math.min(100, (p.minStock / Math.max(1, p.maxStock)) * 100)}%` }} />
+                <span>còn <b>{fmtNum(p.stockQty)}</b> / {fmtNum(p.minStock)} {p.unit}</span>
+                <span>{p.onOrderQty > 0 ? `đang về ${fmtNum(p.onOrderQty)}` : `nên đặt ${fmtNum(p.suggestedOrderQty)}`}</span>
+              </li>
+            ))}</ul>
+          )}
+        </Part>
+      </section>
 
-        <div className="card">
-          <div className="card-header">
-            <h3 className="card-title">Tiến độ đơn hàng bán sỉ đại lý</h3>
-            <span className="muted">Tổng {stats.ordersTotal || 0} đơn</span>
-          </div>
-          <SvgDonutChart slices={slices} centerLabel="Đơn đại lý" />
-        </div>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <h3 className="card-title">Biến động thẻ kho gần nhất</h3>
-          <span className="muted">Nhấp đúp vào dòng để xem chi tiết mã phụ tùng &amp; nhập/xuất nhanh</span>
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Thời gian</th>
-                <th>Mã phụ tùng</th>
-                <th>Tên phụ tùng</th>
-                <th>Loại giao dịch</th>
-                <th className="right">Số lượng</th>
-                <th className="right">Tồn sau</th>
-                <th>Kho</th>
-                <th>Chứng từ</th>
+      <section className="gw-moves">
+        <header><h2>Thẻ kho vừa ghi</h2><button type="button" onClick={() => navigate('/operations/movements')}>Xem hết</button></header>
+        <Part of={part('moves')} height={320}>
+          {moves.length === 0 ? <p>Chưa có biến động thẻ kho.</p> : (
+            <table><tbody>{moves.map((m) => (
+              <tr key={m.id} {...rd(m, () => onOpenPart(m.sku))}>
+                <td className={`q ${m.qty > 0 ? 'in' : 'out'}`}>{m.qty > 0 ? `+${fmtNum(m.qty)}` : fmtNum(m.qty)}</td>
+                <td><strong>{m.partName}</strong><small>{m.sku}</small></td>
+                <td>{(VI_MOVEMENT[m.movementType] || [m.movementType])[0].replace(/ \([+-]\)/, '')}<small>{m.refNo || 'không có chứng từ'}</small></td>
+                <td className="r">tồn {fmtNum(m.balanceAfter)}<small>{fmtDT(m.at)}</small></td>
               </tr>
-            </thead>
-            <tbody>
-              {moves.map((m) => (
-                <tr key={m.id} {...rd(m, () => onOpenPart(m.sku))}>
-                  <td className="mono">{fmtDT(m.at)}</td>
-                  <td className="mono">
-                    <b>{m.sku}</b>
-                  </td>
-                  <td>{m.partName}</td>
-                  <td>
-                    <ViMovementBadge status={m.movementType} />
-                  </td>
-                  <td className="right tnum">
-                    <b>{m.qty > 0 ? `+${m.qty}` : m.qty}</b>
-                  </td>
-                  <td className="right tnum">{m.balanceAfter}</td>
-                  <td className="mono">{m.warehouseCode}</td>
-                  <td className="mono">{m.refNo || '—'}</td>
-                </tr>
-              ))}
-              {moves.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="muted">
-                    Chưa có biến động thẻ kho.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </>
+            ))}</tbody></table>
+          )}
+        </Part>
+      </section>
+
+      <VinaWorkflowMap title="Đường đi của phụ tùng" subtitle="" steps={data.stats ? partsPipelineSteps : partsPipelineSteps.map((s) => ({ ...s, count: '…' }))} activeStepId="parts-b1" onSelectStep={(step) => step?.route && navigate(step.route)} />
+    </div>
   );
 }

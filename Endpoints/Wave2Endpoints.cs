@@ -4,7 +4,7 @@ namespace MiniParts.Endpoints;
 
 public static class Wave2Endpoints
 {
-    public static void MapWave2Endpoints(this WebApplication app)
+    public static void MapWave2Endpoints(this IEndpointRouteBuilder app)
     {
         // Extended Masters
         app.MapGet("/api/v1/master/price-lists", async (IWave2SupplyService w2, string? q) => Results.Ok(await w2.ListPriceListsAsync(q))).RequireAuthorization();
@@ -88,6 +88,7 @@ public static class Wave2Endpoints
                 var r = await w2.ApprovePurchaseRequisitionAsync(prNo, approvedBy);
                 return r is null ? Results.NotFound(new { prNo }) : Results.Ok(r);
             }
+            catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: 403); }
             catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
         }).RequireAuthorization();
         app.MapPost("/api/v1/purchase-reqs/{prNo}/convert-to-po", async (string prNo, IWave2SupplyService w2) =>
