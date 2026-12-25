@@ -11,8 +11,8 @@ public static class AccessRules
         "Accountant", "Warehouse", "Kho", "DropshipManager", "User", "WarehouseManager", "PurchasingManager", "ChiefAccountant", "SalesManager", "Staff",
         "ThuKho", "MuaHang", "Procurement", "CoVanDV", "ServiceAdvisor"], StringComparer.OrdinalIgnoreCase);
 
-    // Đường của phần dùng chung (đăng nhập, đồng thuận, trợ lý): người bên ngoài vẫn dùng được, ví dụ để rút đồng thuận của mình.
-    private static readonly string[] Platform = ["/api/auth", "/api/v1/auth", "/api/v1/consent", "/api/v1/copilot", "/api/v1/saved-views", "/api/whoami"];
+    // Đường của phần dùng chung (đăng nhập, đồng thuận): người bên ngoài vẫn dùng được, ví dụ để rút đồng thuận của mình.
+    private static readonly string[] Platform = ["/api/auth", "/api/v1/auth", "/api/v1/consent", "/api/v1/saved-views", "/api/whoami"];
 
     public static bool IsExternal(ClaimsPrincipal user)
     {
