@@ -192,6 +192,7 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+app.Use(MiniParts.Services.SessionTenant.InvokeAsync);
 
 // Hai người cùng ghi sổ một chứng từ: chỉ một lượt thắng (xem concurrency token trong AppDbContext), lượt kia nhận 409.
 app.Use(async (ctx, next) =>

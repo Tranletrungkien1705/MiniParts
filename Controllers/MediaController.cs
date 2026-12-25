@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using MiniParts.Data;
 using MiniParts.Models;
+using MiniParts.Services;
 
 namespace MiniParts.Controllers;
 
@@ -11,7 +12,7 @@ public sealed record MediaUploadDto(string? OwnerType, string? OwnerId, string? 
 
 [ApiController]
 [Route("api/v1/media")]
-public sealed class MediaController(AppDbContext db) : ControllerBase
+public sealed class MediaController(AppDbContext db, ITenantContext tenant) : ControllerBase
 {
     private const int MaxBase64Chars = 7_000_000; // ~5MB nhị phân
     private static readonly Regex DataUrlRx = new(@"^data:(image/(?:png|jpeg|webp|gif|svg\+xml));base64,([A-Za-z0-9+/=\r\n]+)$", RegexOptions.Compiled);
@@ -56,6 +57,8 @@ public sealed class MediaController(AppDbContext db) : ControllerBase
     [Authorize]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
     {
+        // Bảng ảnh không có cột tổ chức nên không biết ảnh của ai: chỉ tổ chức gốc được xóa.
+        if (tenant.OrgId != TenantContext.DefaultOrgId) return StatusCode(StatusCodes.Status403Forbidden, new { error = SessionTenant.HomeMessage });
         var a = await db.MediaAssets.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (a is null) return NotFound();
         db.MediaAssets.Remove(a);
