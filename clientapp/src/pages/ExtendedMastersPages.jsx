@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, exportCurrentTable, fmtDate, fmtDT, fmtMoney } from '../api';
 import { Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
+import './parts-reference-presentation.css';
 
 const VI_STATUS = {
   Good: ['Hàng đạt chuẩn', 'success'],
@@ -876,7 +877,7 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
 
   return (
     <>
-      <div className="row" style={{ marginBottom: 12 }}>
+      <div className={tab === "units" || tab === "reasons" ? "row parts-reference-tabs" : "row"} style={{ marginBottom: 12 }}>
         <button type="button" className={`btn sm ${tab === 'units' ? '' : 'ghost'}`} onClick={() => setTab('units')}>
           Đơn vị tính quy đổi ({(data.units || []).length})
         </button>
@@ -889,7 +890,7 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
       </div>
 
       {tab === 'units' && (
-        <div className="card" style={{ padding: 0 }}>
+        <div className="card parts-reference-card" style={{ padding: 0 }}>
           <div className="table-wrap">
             <table>
               <thead>
@@ -918,7 +919,7 @@ export function ReferenceConfigPage({ setSubbarActions, flash }) {
       )}
 
       {tab === 'reasons' && (
-        <div className="card" style={{ padding: 0 }}>
+        <div className="card parts-reference-card" style={{ padding: 0 }}>
           <div className="table-wrap">
             <table>
               <thead>

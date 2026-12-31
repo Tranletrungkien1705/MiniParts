@@ -1,0 +1,134 @@
+/* MiniParts reference units and inventory adjustment reasons: presentation only. */
+.parts-reference-tabs,
+.parts-reference-card {
+  --prc-ink: #172b4a;
+  --prc-muted: #4d6380;
+  --prc-accent: #305eb7;
+  --prc-line: #d9e2f0;
+  --prc-soft: #f1f5fb;
+  --prc-surface: #fff;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--prc-ink);
+  border: 1px solid var(--prc-line);
+}
+.parts-reference-tabs {
+  margin-bottom: 0 !important;
+  padding: clamp(12px, 2vw, 20px);
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-radius: 16px 16px 0 0;
+  background: linear-gradient(116deg, #24478b, #305eb7);
+  border-bottom: 0;
+}
+.parts-reference-tabs .btn.sm {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #c2d2f0;
+  border-radius: 9px;
+  background: var(--prc-surface);
+  color: var(--prc-ink);
+  box-shadow: inset 0 -3px var(--prc-accent);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+  transform: none !important;
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+.parts-reference-tabs .btn.sm.ghost {
+  background: #24478b;
+  border-color: #85a6de;
+  color: #fff;
+  box-shadow: none;
+}
+.parts-reference-tabs .btn.sm:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.parts-reference-card {
+  margin: 0 0 80px;
+  border-top: 0;
+  border-radius: 0 0 16px 16px;
+  background: var(--prc-surface);
+  box-shadow: 0 12px 30px -25px #24478b55;
+}
+.parts-reference-card > .table-wrap {
+  border: 0;
+  border-radius: 0 0 15px 15px;
+  background: var(--prc-surface);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: min(36vh, 285px);
+  min-height: min(36svh, 285px);
+  max-height: min(64vh, 620px);
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--prc-accent) transparent;
+}
+.parts-reference-card > .table-wrap > table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.parts-reference-card .table-wrap table thead th {
+  padding: 13px 15px;
+  background: var(--prc-soft);
+  color: var(--prc-ink);
+  text-transform: none;
+  font-size: 13px;
+  font-weight: 700;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom: 1px solid var(--prc-line);
+  box-shadow: none;
+  line-height: 1.35;
+}
+.parts-reference-card .table-wrap table tbody td {
+  padding: 13px 15px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--prc-ink);
+  border-bottom: 1px solid var(--prc-line);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.parts-reference-card .table-wrap table tbody td.mono,
+.parts-reference-card .table-wrap table tbody td.tnum {
+  font-variant-numeric: tabular-nums;
+}
+.parts-reference-card .table-wrap table tbody tr:last-child td { border-bottom: 0; }
+.parts-reference-card .table-wrap table tbody tr { transition: background-color .16s ease; }
+@media (hover: hover) and (pointer: fine) {
+  .parts-reference-tabs .btn.sm.ghost:hover { background: #365daa; color: #fff; border-color: #d5e3fb; box-shadow: none; }
+  .parts-reference-tabs .btn.sm:not(.ghost):hover { background: var(--prc-soft); color: var(--prc-ink); }
+  .parts-reference-card .table-wrap table tbody tr:hover { background: var(--prc-soft); }
+}
+@media (max-width: 650px) {
+  .parts-reference-tabs { border-radius: 13px 13px 0 0; padding: 10px; gap: 6px; }
+  .parts-reference-tabs .btn.sm { flex: 1 1 144px; padding: 10px; }
+  .parts-reference-card { border-radius: 0 0 13px 13px; }
+  .parts-reference-card > .table-wrap { border-radius: 0 0 12px 12px; max-height: 58vh; }
+  .parts-reference-card .table-wrap table thead th, .parts-reference-card .table-wrap table tbody td { padding: 10px 12px; }
+}
+@media (prefers-color-scheme: dark) {
+  .parts-reference-tabs, .parts-reference-card {
+    --prc-ink: #edf3fc;
+    --prc-muted: #bbcae1;
+    --prc-accent: #a7c7fd;
+    --prc-line: #415571;
+    --prc-soft: #263950;
+    --prc-surface: #1b293b;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .parts-reference-tabs .btn.sm, .parts-reference-card .table-wrap table tbody tr { transition: none !important; animation: none !important; }
+}
