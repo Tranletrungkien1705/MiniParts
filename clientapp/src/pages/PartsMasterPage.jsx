@@ -14,6 +14,7 @@ import {
 import { Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 import { VersionHistoryDrawer } from '../components/AuditDiffComponents';
 import { VinaImageUploader } from '../vinacore-ui';
+import { PartIdentityPane, usePartIdentityWorkspace, identityFilters } from './PartIdentityPane';
 
 const EMPTY_PART = {
   sku: '',
@@ -55,8 +56,10 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
   const [form, setForm] = useState(EMPTY_PART);
   const [saving, setSaving] = useState(false);
   const [auditSku, setAuditSku] = useState(null);
+  const identity = usePartIdentityWorkspace(identityFilters(q, catFilter, whFilter, lowOnly), items);
 
   async function load() {
+    const identityTicket = identity.beginList(identityFilters(q, catFilter, whFilter, lowOnly));
     try {
       const qs = new URLSearchParams();
       if (q.trim()) qs.set('q', q.trim());
@@ -69,7 +72,9 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
         api('/api/v1/master/warehouses'),
         api('/api/v1/master/suppliers'),
       ]);
-      setItems(res.items || []);
+      const nextItems = res.items || [];
+      setItems(nextItems);
+      identity.finishList(identityTicket, nextItems);
       setCategories(cats.items || []);
       setWarehouses(whs.items || []);
       setSuppliers(sups.items || []);
@@ -203,14 +208,14 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           <label>Tìm SKU / Mã OEM / Tên / Dòng xe</label>
           <input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { identity.invalidate(); setQ(e.target.value); }}
             onKeyDown={(e) => e.key === 'Enter' && load()}
             placeholder="VD: PT-OIL, 58101, Tucson..."
           />
         </div>
         <div className="f-item" style={{ maxWidth: 210 }}>
           <label>Nhóm phụ tùng</label>
-          <select value={catFilter} onChange={(e) => setCatFilter(e.target.value)}>
+          <select value={catFilter} onChange={(e) => { identity.invalidate(); setCatFilter(e.target.value); }}>
             <option value="">Tất cả nhóm</option>
             {categories.map((c) => (
               <option key={c.code} value={c.name}>
@@ -221,7 +226,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
         </div>
         <div className="f-item" style={{ maxWidth: 170 }}>
           <label>Kho hàng</label>
-          <select value={whFilter} onChange={(e) => setWhFilter(e.target.value)}>
+          <select value={whFilter} onChange={(e) => { identity.invalidate(); setWhFilter(e.target.value); }}>
             <option value="">Tất cả kho</option>
             {warehouses.map((w) => (
               <option key={w.code} value={w.code}>
@@ -231,7 +236,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           </select>
         </div>
         <label className="row" style={{ marginBottom: 6, cursor: 'pointer' }}>
-          <input type="checkbox" checked={lowOnly} onChange={(e) => setLowOnly(e.target.checked)} />
+          <input type="checkbox" checked={lowOnly} onChange={(e) => { identity.invalidate(); setLowOnly(e.target.checked); }} />
           <span>Chỉ hiện dưới MinStock</span>
         </label>
         <button type="button" className="btn sm" onClick={load}>
@@ -334,6 +339,9 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
                   </td>
                   <td className="right" onClick={(e) => e.stopPropagation()}>
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
+                      <button type="button" className="parts-id-control" data-part-identity={p.sku} aria-controls="parts-identity-pane" aria-pressed={identity.view.selected?.id === p.id && identity.view.selected?.sku === p.sku} disabled={!identity.canOpen(p)} onClick={(e) => identity.open(p, e.currentTarget)} onDoubleClick={(e) => e.stopPropagation()}>
+                        Xem hồ sơ mã
+                      </button>
                       <button type="button" className="btn xs ghost" onClick={() => setAuditSku(p.sku)}>
                         Diff
                       </button>
@@ -366,6 +374,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           onPageSizeChange={setPageSize}
         />
       </div>
+      <PartIdentityPane workspace={identity} />
 
       {modalOpen && (
         <Modal

@@ -235,8 +235,9 @@ api.MapGet("/api/parts", async (IPartsService svc, string? q, string? category, 
 api.MapGet("/api/parts/reorder-alerts", async (IPartsService svc) =>
     Results.Ok(await svc.ReorderAlertsAsync())).RequireAuthorization();
 
-api.MapGet("/api/parts/{sku}", async (string sku, IPartsService svc) =>
+api.MapGet("/api/parts/{sku}", async (string sku, IPartsService svc, HttpContext ctx, AppDbContext db, ITenantContext tenant) =>
 {
+    if (PartIdentityRead.Requested(ctx)) return await PartIdentityRead.HandleAsync(ctx, db, tenant, sku);
     var r = await svc.PartDetailAsync(sku);
     return r is null ? Results.NotFound(new { sku }) : Results.Ok(r);
 }).RequireAuthorization();
