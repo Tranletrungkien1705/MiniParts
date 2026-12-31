@@ -1,3 +1,4 @@
+import { fitmentReadOptions } from './pages/parts-fitment-reference-model.mjs';
 export const fmtMoney = (n) => Number(n || 0).toLocaleString('vi-VN') + ' đ';
 export const fmtNum = (n) => Number(n || 0).toLocaleString('vi-VN');
 export const fmtDT = (s) => (s ? new Date(s).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '—');
@@ -16,6 +17,7 @@ export async function api(path, opts = {}) {
     credentials: 'same-origin',
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    ...fitmentReadOptions(path, opts),
   });
   if (res.status === 401) {
     if (onUnauthorizedHandler) onUnauthorizedHandler();

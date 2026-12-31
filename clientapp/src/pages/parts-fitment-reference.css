@@ -1,0 +1,51 @@
+/* MiniParts native fitment/supersession: connected workspace, no change to global components. */
+.parts-fitment-workspace {
+  --pfl-bg:#fff;--pfl-ink:#18352f;--pfl-muted:#526963;--pfl-line:#d2e1db;--pfl-soft:#eff6f2;--pfl-accent:#19704d;
+  background:var(--pfl-bg);color:var(--pfl-ink);border:1px solid var(--pfl-line);
+  width:100%;max-width:100%;min-width:0;border-radius:15px;margin:0 0 88px;overflow:visible;
+}
+.parts-fitment-workspace *{box-sizing:border-box}
+.parts-fitment-heading,.parts-fitment-ledger,.parts-fitment-trace,.parts-fitment-table-card>header{padding:16px 20px;min-width:0}
+.parts-fitment-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;border-radius:14px 14px 0 0;background:#163c32;color:#f3faf6}
+.parts-fitment-heading>div{min-width:0;flex:1 1 260px}
+.parts-fitment-heading h3{margin:3px 0 5px;font-size:clamp(20px,2vw,25px);line-height:1.25;color:inherit}
+.parts-fitment-heading p{margin:0;color:#d2e9db;font-size:13px;overflow-wrap:anywhere}
+.parts-fitment-heading .parts-fitment-eyebrow{color:#c3e9c9;font-size:12px;font-weight:700;letter-spacing:.03em}
+.parts-fitment-ledger{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;border-bottom:1px solid var(--pfl-line);font-size:13px;color:var(--pfl-muted);background:var(--pfl-soft)}
+.parts-fitment-ledger strong{font-variant-numeric:tabular-nums;color:var(--pfl-ink)}
+.parts-fitment-trace{border-bottom:1px solid var(--pfl-line)}
+.parts-fitment-trace h4,.parts-fitment-table-card h4{margin:0;color:var(--pfl-ink);font-size:15px;line-height:1.35}
+.parts-fitment-search{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;margin:12px 0}
+.parts-fitment-search label{min-width:0;flex:1 1 260px;margin:0;display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--pfl-muted)}
+.parts-fitment-search input{width:100%;min-width:0;max-width:100%;background:var(--pfl-bg);color:var(--pfl-ink);border:1px solid var(--pfl-line);padding:9px 12px}
+.parts-fitment-workspace button,.parts-fitment-workspace select,.parts-fitment-workspace input{min-width:45px;min-height:45px;max-width:100%;font-family:inherit}
+.parts-fitment-workspace button{white-space:normal;line-height:1.3;overflow-wrap:anywhere;transform:none!important;transition:background-color .16s,border-color .16s}
+.parts-fitment-workspace .btn.ghost{background:var(--pfl-bg);color:var(--pfl-ink);border:1px solid var(--pfl-line)}
+.parts-fitment-workspace .btn.ghost:not(:disabled):hover{background:var(--pfl-soft);border-color:var(--pfl-accent)}
+.parts-fitment-workspace :is(button,input,select,.table-wrap):focus-visible{outline:2px solid var(--pfl-accent);outline-offset:2px}
+.parts-fitment-trace-result{background:var(--pfl-soft);border:1px solid var(--pfl-line);border-radius:9px;min-height:111px;display:flex;flex-direction:column;gap:7px;padding:13px 15px;min-width:0;overflow-wrap:anywhere;color:var(--pfl-ink)}
+.parts-fitment-trace-result>strong{font-size:14px}
+.parts-fitment-result-input,.parts-fitment-trace-result p{font-size:12px;color:var(--pfl-muted);margin:0}
+.parts-fitment-chain{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.parts-fitment-chain li{max-width:100%;min-width:0;background:var(--pfl-bg);border:1px solid var(--pfl-line);border-radius:6px;padding:5px 8px;font-family:monospace;color:var(--pfl-ink);overflow-wrap:anywhere}
+.parts-fitment-tables{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0;min-width:0}
+.parts-fitment-table-card{min-width:0;max-width:100%;overflow:hidden}
+.parts-fitment-table-card+ .parts-fitment-table-card{border-left:1px solid var(--pfl-line)}
+.parts-fitment-table-card>header{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.parts-fitment-table-card>header span,.parts-fitment-empty{color:var(--pfl-muted);font-size:12px}
+.parts-fitment-empty{min-height:150px;padding:14px 20px;margin:0;display:flex;align-items:center}
+.parts-fitment-table-card .table-wrap{background:var(--pfl-bg);border:0;border-top:1px solid var(--pfl-line);border-bottom:1px solid var(--pfl-line);border-radius:0;max-width:100%;min-width:0;max-height:62vh;min-height:220px;overflow:auto;overscroll-behavior:contain}
+.parts-fitment-table-card table{border-collapse:separate;border-spacing:0;min-width:560px;width:100%}
+.parts-fitment-table-card table th{position:sticky;top:0;z-index:2;background:var(--pfl-soft);color:var(--pfl-ink);box-shadow:none;text-transform:none;font-size:12px;white-space:normal;line-height:1.3;text-align:left;padding:12px}
+.parts-fitment-table-card table td{padding:11px 12px;border-bottom:1px solid var(--pfl-line);color:var(--pfl-ink);font-size:13px;word-break:normal;overflow-wrap:anywhere;white-space:normal;line-height:1.4}
+.parts-fitment-table-card table .right{text-align:right}
+.parts-fitment-table-card table td small{display:block;font-size:11px;line-height:1.4;color:var(--pfl-muted);margin-top:4px}
+.parts-fitment-table-card table tr[data-selected=true]{background:var(--pfl-soft)}
+.parts-fitment-table-card .pagination-bar{background:var(--pfl-bg);border-top:0;color:var(--pfl-muted)}
+.parts-fitment-table-card .pagination-bar .row{flex-wrap:wrap;min-width:0}
+@keyframes partsFitmentStableReveal { from{opacity:0} to{opacity:1} }
+.vsky-main.vc-route-enter:has(.parts-fitment-workspace){animation-name:partsFitmentStableReveal;transform:none;will-change:opacity}
+@media(max-width:1120px){.parts-fitment-tables{grid-template-columns:minmax(0,1fr)}.parts-fitment-table-card+.parts-fitment-table-card{border-left:0;border-top:1px solid var(--pfl-line)}}
+@media(max-width:600px){.parts-fitment-heading,.parts-fitment-ledger,.parts-fitment-trace,.parts-fitment-table-card>header{padding:12px}.parts-fitment-search>button{flex:1 1 128px}.parts-fitment-table-card .pagination-bar{padding:10px}.parts-fitment-table-card .pagination-bar .row{width:100%}.parts-fitment-table-card .table-wrap{min-height:180px}}
+@media(prefers-color-scheme:dark){.parts-fitment-workspace{--pfl-bg:#182a25;--pfl-ink:#e0f2e8;--pfl-muted:#b6d0c4;--pfl-line:#39594b;--pfl-soft:#223c31;--pfl-accent:#9fdab6}}
+@media(prefers-reduced-motion:reduce){.parts-fitment-workspace button{transition:none!important;animation:none!important}.vsky-main.vc-route-enter:has(.parts-fitment-workspace){animation:none;will-change:auto}}

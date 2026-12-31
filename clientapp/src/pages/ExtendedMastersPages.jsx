@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api, exportCurrentTable, fmtDate, fmtDT, fmtMoney } from '../api';
 import { Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
 import './parts-reference-presentation.css';
+import { EMPTY_LINKS, interpretTrace, modelReference, readFitmentCatalog, recordedDirection, recordedQty, recordedText, tracePath, traceSkuInput } from './parts-fitment-reference-model.mjs';
+import './parts-fitment-reference.css';
 
 const VI_STATUS = {
   Good: ['Hàng đạt chuẩn', 'success'],
@@ -579,34 +581,81 @@ export function PriceListsPage({ setSubbarActions, flash }) {
 
 // ===== 3. DÒNG XE TƯƠNG THÍCH & MÃ PHỤ TÙNG THAY THẾ =====
 export function FitmentSupersessionPage({ setSubbarActions, flash }) {
-  const [data, setData] = useState({ vehicleModels: [], fitments: [], supersessions: [] });
-  const [traceSku, setTraceSku] = useState('58101-OLD');
-  const [traceResult, setTraceResult] = useState(null);
+  const [data, setData] = useState(EMPTY_LINKS);
+  const [listState, setListState] = useState('loading');
+  const [traceSku, setTraceSku] = useState('');
+  const [traceResult, setTraceResult] = useState({ kind: 'IDLE', path: [] });
   const [supModal, setSupModal] = useState(null);
+  const listRequest = useRef({ generation: 0, controller: null });
+  const traceRequest = useRef({ generation: 0, controller: null });
+
+  function invalidateTrace() {
+    traceRequest.current.controller?.abort();
+    traceRequest.current = { generation: traceRequest.current.generation + 1, controller: null };
+    setTraceResult({ kind: 'IDLE', path: [] });
+  }
+
+  function selectTraceSku(value) {
+    invalidateTrace();
+    setTraceSku(value);
+  }
 
   async function load() {
+    listRequest.current.controller?.abort();
+    const generation = listRequest.current.generation + 1;
+    const controller = new AbortController();
+    listRequest.current = { generation, controller };
+    invalidateTrace();
+    setListState('loading');
+    setData(EMPTY_LINKS());
     try {
-      const res = await api('/api/v1/master/fitment-supersession');
-      setData(res);
+      const res = await api('/api/v1/master/fitment-supersession', { fitmentReadOnce: true, signal: controller.signal });
+      if (controller.signal.aborted || listRequest.current.generation !== generation) return;
+      const catalog = readFitmentCatalog(res);
+      if (!catalog) {
+        setListState('held');
+        return;
+      }
+      setData(catalog);
+      setListState('ready');
     } catch (e) {
+      if (controller.signal.aborted || listRequest.current.generation !== generation) return;
+      setListState('error');
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     }
   }
 
-  async function runTrace() {
-    if (!traceSku.trim()) return;
+  async function runTrace(e) {
+    e?.preventDefault();
+    const input = traceSkuInput(traceSku);
+    const path = tracePath(input);
+    if (listState !== 'ready' || !path) return;
+    traceRequest.current.controller?.abort();
+    const generation = traceRequest.current.generation + 1;
+    const controller = new AbortController();
+    traceRequest.current = { generation, controller };
+    setTraceResult({ kind: 'LOADING', input, path: [] });
     try {
-      const res = await api(`/api/v1/supersession/trace/${encodeURIComponent(traceSku.trim())}`);
-      setTraceResult(res);
+      const res = await api(path, { fitmentReadOnce: true, signal: controller.signal });
+      if (controller.signal.aborted || traceRequest.current.generation !== generation) return;
+      setTraceResult(interpretTrace(input, res, data.supersessions));
     } catch (e) {
+      if (controller.signal.aborted || traceRequest.current.generation !== generation) return;
+      setTraceResult({ kind: 'ERROR', input, path: [] });
       if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     }
   }
 
   useEffect(() => {
     load();
-    runTrace();
+    return () => {
+      listRequest.current.controller?.abort();
+      traceRequest.current.controller?.abort();
+      listRequest.current.generation += 1;
+      traceRequest.current.generation += 1;
+    };
   }, []);
+
 
   useEffect(() => {
     setSubbarActions(
@@ -661,81 +710,119 @@ export function FitmentSupersessionPage({ setSubbarActions, flash }) {
     }
   }
 
+  const traceStatus = {
+    IDLE: 'Chưa tra cứu mã nào.',
+    LOADING: 'Đang đọc chuỗi mã được ghi nhận…',
+    ERROR: 'Không đọc được kết quả. Thử lại theo đúng mã đã chọn.',
+    NO_PATH: 'Không có bước thay thế trong phản hồi. Chưa xác nhận mã tồn tại trong danh mục.',
+    MALFORMED: 'Phản hồi không khớp mã hoặc cấu trúc yêu cầu. Không hiển thị chuỗi.',
+    BRANCH: `Có nhiều mã đích đã ghi cho ${traceResult.branchCode || 'mã này'} (${traceResult.candidateCount || 0} nhánh). Chưa thể chọn mã thay thế.`,
+    CYCLE: 'Phát hiện liên kết vòng trong danh sách đã ghi. Chưa thể xác định chuỗi.',
+    TRUNCATED: 'Phản hồi đã đến giới hạn 10 bước. Chưa xác định đầy đủ chuỗi.',
+    UNCONFIRMED_LINK: 'Chuỗi phản hồi chưa khớp đầy đủ danh sách quy tắc đã đọc.',
+    RECORDED_PATH: 'Chuỗi phản hồi khớp các liên kết ghi nhận đã đọc.',
+  };
+  const listMessage = {
+    loading: 'Đang đọc danh sách liên kết…',
+    held: 'Phản hồi danh sách không đầy đủ hoặc không nhất quán. Chưa hiển thị dữ liệu.',
+    error: 'Không đọc được danh sách. Bấm Đọc lại để thử lại.',
+    ready: 'Danh sách liên kết được trả về từ hệ thống.',
+  };
+  const traceReady = listState === 'ready' && !!tracePath(traceSku) && traceResult.kind !== 'LOADING';
+  const hasRules = listState === 'ready' && data.supersessions.length > 0;
+  const hasFitments = listState === 'ready' && data.fitments.length > 0;
+
   return (
     <>
-      <div className="card">
-        <div className="card-header">
-          <h3 className="card-title">Bộ dò chuỗi mã phụ tùng thay thế đa cấp</h3>
-        </div>
-        <div className="row" style={{ marginBottom: 10 }}>
-          <input style={{ maxWidth: 280 }} value={traceSku} onChange={(e) => setTraceSku(e.target.value)} placeholder="Nhập mã cũ (VD: 58101-OLD, PT-BRAKE-PAD)" />
-          <button type="button" className="btn sm" onClick={runTrace}>Truy vết mã thay thế →</button>
-        </div>
-        {traceResult && (
-          <div style={{ padding: 12, background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: 8 }}>
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>
-              Chuỗi nâng cấp mã hãng: {traceResult.chain.join('  →  ')}
-            </div>
-            <div className="muted">
-              Mã mới nhất: <b className="mono">{traceResult.latestSku}</b> ({traceResult.latestName}) · Tồn khả dụng: <b>{traceResult.latestAvailableQty}</b> · Giá niêm yết: <b>{fmtMoney(traceResult.latestPrice)}</b>
-            </div>
+      <section className="parts-fitment-workspace" data-testid="parts-fitment-workspace">
+        <header className="parts-fitment-heading">
+          <div>
+            <p className="parts-fitment-eyebrow">Danh mục phụ tùng · liên kết nguồn</p>
+            <h3>Dòng xe và mã thay thế</h3>
+            <p>Tra mã đã ghi nhận, đối chiếu quy tắc và dòng xe trong cùng không gian làm việc.</p>
           </div>
-        )}
-      </div>
+          <button type="button" className="btn ghost" onClick={load} disabled={listState === 'loading'}>Đọc lại danh sách</button>
+        </header>
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Danh sách quy tắc mã phụ tùng thay thế</h3></div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Mã cũ (ngưng sản xuất)</th>
-                <th>Mã phụ tùng thay thế mới</th>
-                <th>Chiều quy đổi</th>
-                <th>Lý do kỹ thuật</th>
-              </tr>
-            </thead>
-            <tbody>
-              {supPag.paged.map((s) => (
-                <tr key={s.id} {...rd(s, () => { setTraceSku(s.oldSku); })}>
-                  <td className="mono"><b>{s.oldSku}</b></td>
-                  <td className="mono" style={{ color: 'var(--brand)' }}><b>{s.newSku}</b></td>
-                  <td><span className="badge info">{VI_DIRECTION[s.direction] || s.direction}</span></td>
-                  <td>{s.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="parts-fitment-ledger" role="status" data-testid="fitment-list-state" data-state={listState}>
+          <span>{listMessage[listState]}</span>
+          {listState === 'ready' && <span><strong>{data.supersessions.length}</strong> quy tắc mã · <strong>{data.fitments.length}</strong> liên kết dòng xe</span>}
         </div>
-        <PaginationBar {...supPag} onPageChange={supPag.setPage} onPageSizeChange={supPag.setPageSize} />
-      </div>
 
-      <div className="card" style={{ padding: 0 }}>
-        <div className="card-header" style={{ padding: '14px 18px' }}><h3 className="card-title">Tương thích lắp đặt theo dòng xe</h3></div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Mã phụ tùng</th>
-                <th>Dòng xe tương thích</th>
-                <th>Vị trí lắp đặt</th>
-                <th className="right">Số lượng / xe</th>
-              </tr>
-            </thead>
-            <tbody>
-              {fitPag.paged.map((f) => (
-                <tr key={f.id} {...rd(f)}>
-                  <td className="mono"><b>{f.partSku}</b></td>
-                  <td>{f.modelLabel}</td>
-                  <td>{f.positionNote}</td>
-                  <td className="right tnum">{f.qtyPerVehicle}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="parts-fitment-trace">
+          <h4>Tra chuỗi mã thay thế</h4>
+          <form className="parts-fitment-search" onSubmit={runTrace}>
+            <label htmlFor="parts-fitment-sku">Mã phụ tùng cần tra
+              <input id="parts-fitment-sku" data-testid="fitment-trace-sku" value={traceSku} maxLength={200}
+                onChange={(e) => selectTraceSku(e.target.value)} placeholder="Nhập đúng mã hoặc chọn từ danh sách" />
+            </label>
+            <button type="submit" className="btn" disabled={!traceReady}>Tra cứu mã</button>
+            <button type="button" className="btn ghost" disabled={!traceSku} onClick={() => selectTraceSku('')}>Xóa lựa chọn</button>
+          </form>
+          <div className="parts-fitment-trace-result" data-testid="fitment-trace-result" data-state={traceResult.kind} aria-live="polite">
+            <strong>{traceStatus[traceResult.kind]}</strong>
+            {traceResult.input && <span className="parts-fitment-result-input">Mã đã chọn: {traceResult.input}</span>}
+            {!!traceResult.path.length && (
+              <ol aria-label="Chuỗi mã do hệ thống trả về" className="parts-fitment-chain" data-testid="fitment-trace-chain">
+                {traceResult.path.map((sku, index) => <li key={index}>{sku}</li>)}
+              </ol>
+            )}
+            <p>Chuỗi chỉ phản ánh liên kết được ghi nhận, không xác nhận mã mới nhất, khả năng lắp đặt, giá hay tồn kho khả dụng.</p>
+          </div>
         </div>
-        <PaginationBar {...fitPag} onPageChange={fitPag.setPage} onPageSizeChange={fitPag.setPageSize} />
-      </div>
+
+        <div className="parts-fitment-tables">
+          <article className="parts-fitment-table-card" data-testid="fitment-rules-panel">
+            <header><h4>Quy tắc mã thay thế đã ghi</h4><span>{listState === 'ready' ? data.supersessions.length + ' bản ghi' : 'Chưa có kết quả đọc'}</span></header>
+            {listState !== 'ready' ? <p className="parts-fitment-empty">{listMessage[listState]}</p> : !hasRules ? <p className="parts-fitment-empty">Không có quy tắc trong phản hồi.</p> : (
+              <>
+                <div className="table-wrap" tabIndex={0} aria-label="Cuộn bảng quy tắc mã thay thế">
+                  <table aria-label="Quy tắc mã thay thế">
+                    <thead><tr><th scope="col">Mã nguồn</th><th scope="col">Mã đích</th><th scope="col">Hướng ghi</th><th scope="col">Lý do ghi</th><th scope="col">Chọn mã</th></tr></thead>
+                    <tbody>
+                      {supPag.paged.map((s) => (
+                        <tr key={s.id} {...rd(s, () => selectTraceSku(s.oldSku))} data-selected={traceSku === s.oldSku ? 'true' : 'false'}>
+                          <td className="mono"><b>{s.oldSku}</b></td>
+                          <td className="mono"><b>{s.newSku}</b></td>
+                          <td>{recordedDirection(s.direction)}</td>
+                          <td>{recordedText(s.reason)}</td>
+                          <td><button type="button" className="btn ghost" aria-label={'Chọn mã ' + s.oldSku} onClick={() => selectTraceSku(s.oldSku)}>Chọn mã</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar {...supPag} onPageChange={supPag.setPage} onPageSizeChange={supPag.setPageSize} />
+              </>
+            )}
+          </article>
+
+          <article className="parts-fitment-table-card" data-testid="fitment-models-panel">
+            <header><h4>Liên kết dòng xe đã ghi</h4><span>{listState === 'ready' ? data.fitments.length + ' bản ghi' : 'Chưa có kết quả đọc'}</span></header>
+            {listState !== 'ready' ? <p className="parts-fitment-empty">{listMessage[listState]}</p> : !hasFitments ? <p className="parts-fitment-empty">Không có liên kết dòng xe trong phản hồi.</p> : (
+              <>
+                <div className="table-wrap" tabIndex={0} aria-label="Cuộn bảng liên kết dòng xe">
+                  <table aria-label="Liên kết dòng xe đã ghi">
+                    <thead><tr><th scope="col">Mã phụ tùng</th><th scope="col">Dòng xe lưu</th><th scope="col">Vị trí lưu</th><th scope="col" className="right">SL/xe ghi nhận</th></tr></thead>
+                    <tbody>
+                      {fitPag.paged.map((f) => (
+                        <tr key={f.id} {...rd(f)}>
+                          <td className="mono"><b>{f.partSku}</b></td>
+                          <td>{recordedText(f.modelLabel)}<small>{modelReference(f, data.vehicleModels) !== null ? 'Khớp ID dòng xe trong danh sách' : 'Chưa khớp ID dòng xe'}</small></td>
+                          <td>{recordedText(f.positionNote)}</td>
+                          <td className="right tnum">{recordedQty(f.qtyPerVehicle)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <PaginationBar {...fitPag} onPageChange={fitPag.setPage} onPageSizeChange={fitPag.setPageSize} />
+              </>
+            )}
+          </article>
+        </div>
+      </section>
+
 
       {supModal && (
         <Modal title="Khai báo mã phụ tùng thay thế" small onClose={() => setSupModal(null)} footer={<><button type="button" className="btn gray sm" onClick={() => setSupModal(null)}>Hủy</button><button type="submit" form="supMForm" className="btn sm">Lưu</button></>}>
