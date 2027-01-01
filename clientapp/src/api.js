@@ -1,4 +1,5 @@
 import { fitmentReadOptions } from './pages/parts-fitment-reference-model.mjs';
+import { catalogIdentityReadOptions } from './pages/partIdentityModel.mjs';
 export const fmtMoney = (n) => Number(n || 0).toLocaleString('vi-VN') + ' đ';
 export const fmtNum = (n) => Number(n || 0).toLocaleString('vi-VN');
 export const fmtDT = (s) => (s ? new Date(s).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' }) : '—');
@@ -10,7 +11,8 @@ export function setUnauthorizedHandler(fn) {
 }
 
 export async function api(path, opts = {}) {
-  const headers = { 'X-Api-Key': localStorage.getItem('miniparts_apikey') || 'demo-parts' };
+  const catalogRead = catalogIdentityReadOptions(path, opts);
+  const headers = { 'X-Api-Key': catalogRead ? opts.catalogCredential : (localStorage.getItem('miniparts_apikey') || 'demo-parts') };
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await fetch(path, {
     method: opts.method || 'GET',
@@ -18,7 +20,9 @@ export async function api(path, opts = {}) {
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     ...fitmentReadOptions(path, opts),
+    ...catalogRead,
   });
+  if (catalogRead?.signal.aborted) throw new DOMException('Catalog read aborted', 'AbortError');
   if (res.status === 401) {
     if (onUnauthorizedHandler) onUnauthorizedHandler();
     throw new Error('AUTH_REQUIRED');

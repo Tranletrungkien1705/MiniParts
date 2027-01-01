@@ -51,6 +51,7 @@ import {
 import { Modal, RowDetailHost } from './UiComponents';
 import { VinaLanguageSwitcher, VinaNotifBell } from '../vinacore-ui/index.js';
 import { VinaSkyTopbar } from '../vinacore-ui/components/VinaSkyTopbar.jsx';
+import { PartsChrome } from './partsMotion.jsx';
 
 const IC = { size: 17, strokeWidth: 1.85, 'aria-hidden': true };
 
@@ -240,6 +241,7 @@ export function Layout({
       <button
         type="button"
         className="vc-tb-btn vc-tb-user"
+        aria-label={session?.authenticated ? "Tài khoản và tổ chức" : "Đăng nhập MiniSSO"}
         onClick={() => (session?.authenticated ? setSessionModalOpen(true) : onStartSsoLogin())}
         title={session?.authenticated ? (session.email || session.name || 'Tài khoản') : 'Đăng nhập MiniSSO'}
       >
@@ -266,7 +268,7 @@ export function Layout({
   );
 
   return (
-    <div className="vsky-shell">
+    <PartsChrome>
       <VinaSkyTopbar
         brandName="MiniParts"
         brandMark="MP"
@@ -442,6 +444,6 @@ export function Layout({
           </div>
         </Modal>
       )}
-    </div>
+    </PartsChrome>
   );
 }

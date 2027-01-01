@@ -19,8 +19,33 @@ export function uniqueSelected(row,items) {
     (typeof item?.sku==='string'&&item.sku.trim().toUpperCase()===selected.sku));
   return matches.length===1&&matches[0]===row?selected:null;
 }
+// Exact actor fields supplied by MiniParts' native /api/auth/session. Never infer from email or API key alone.
+const actorText=value=>typeof value==='string'&&value.trim().length>0;
+export function identitySessionActor(session) {
+  if(session?.authenticated!==true||session?.checked!==true||session?.revoked===true||
+    !actorText(session.userId)||!actorText(session.tenant)||!Array.isArray(session.roles)||!session.roles.every(actorText))return null;
+  return JSON.stringify([session.userId,session.tenant,[...new Set(session.roles)].sort()]);
+}
 export function sameIdentityOwner(a,b) {
-  return !!a&&!!b&&a.route===b.route&&a.credential===b.credential;
+  return !!a&&!!b&&actorText(a.actor)&&actorText(b.actor)&&a.actor===b.actor&&a.route===b.route&&a.credential===b.credential;
+}
+// Only explicit native catalog reads from PartsMasterPage may opt out of the shared read cache.
+export function catalogIdentityReadOptions(path,opts) {
+  if(opts?.catalogIdentityRead!==true)return null;
+  const u=new URL(path,'https://catalog.fixture.invalid'),keys=[...u.searchParams.keys()];
+  const list=u.pathname==='/api/parts'&&keys.every(k=>['q','category','warehouse','lowStockOnly'].includes(k))&&new Set(keys).size===keys.length;
+  const metadata=['/api/v1/master/categories','/api/v1/master/warehouses','/api/v1/master/suppliers'].includes(u.pathname)&&!u.search;
+  if(u.origin!=='https://catalog.fixture.invalid'||!path.startsWith('/')||u.hash||!(list||metadata)||
+    (opts.method??'GET')!=='GET'||opts.body!==undefined||!actorText(opts.catalogCredential)||!(opts.signal instanceof AbortSignal))throw new Error('CATALOG_READ_SCOPE_INVALID');
+  return {cache:'no-store',redirect:'error',_vcRefreshRetried:true,signal:opts.signal};
+}
+const listKeys=['count','totalCount','page','pageSize','totalPages','items'];
+export function decodeNativePartList(raw) {
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||Object.keys(raw).length!==listKeys.length||!listKeys.every(k=>Object.hasOwn(raw,k))||
+    !Array.isArray(raw.items)||!Number.isSafeInteger(raw.totalCount)||raw.totalCount<0||raw.page!==1||raw.pageSize!==500||
+    raw.count!==raw.items.length||raw.count!==Math.min(raw.totalCount,raw.pageSize)||raw.totalPages!==Math.max(1,Math.ceil(raw.totalCount/raw.pageSize))||
+    !raw.items.every(rowIdentity))return null;
+  return raw.items;
 }
 const keys=['projection','id','sku','oemCode','name','category','unit','warehouseCode','locationBin','compatibleModels','supersededBySku'];
 const text=value=>value===null||(typeof value==='string'&&value.length<=16000);

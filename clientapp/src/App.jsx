@@ -3,11 +3,13 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { setUnauthorizedHandler } from './api';
 import { getSsoOrigin, setSsoOrigin, ssoUrl } from './vinacore-ui/config/ssoOrigin';
 import { Layout } from './components/Layout';
+import { PartsPending } from './components/partsMotion.jsx';
 import { PartDrawer } from './components/PartDrawer';
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
 import { VinaRowDetailHost } from './vinacore-ui/index.js';
 import { DashboardPage } from './pages/DashboardPage';
 import { PartsMasterPage } from './pages/PartsMasterPage';
+import { identitySessionActor } from './pages/partIdentityModel.mjs';
 import { CategoriesMasterPage, DealersMasterPage, SuppliersMasterPage, WarehousesBinsPage } from './pages/MasterDataPages';
 import { PurchaseOrdersPage } from './pages/PurchaseFlowPages';
 import { TransfersPage, WorkshopReqPage } from './pages/OperationsFlowPages';
@@ -49,6 +51,14 @@ function AppInner() {
     ssoRegisterUrl: ssoUrl('/register'),
     ssoPortalUrl: ssoUrl('/portal'),
   });
+  // Catalog-only ownership latch. Native auth continues unchanged; a revocation event requires the next native session mount.
+  const [catalogOwnerRevoked, setCatalogOwnerRevoked] = useState(false);
+  useEffect(() => {
+    const revoke = () => setCatalogOwnerRevoked(true);
+    window.addEventListener('vina:auth-changed', revoke);
+    return () => window.removeEventListener('vina:auth-changed', revoke);
+  }, []);
+  const catalogActor = catalogOwnerRevoked ? null : identitySessionActor(session);
   const [flashMsg, setFlashMsg] = useState(null);
   const [subbarActions, setSubbarActions] = useState(null);
   const [pageExport, setPageExport] = useState(null);
@@ -232,15 +242,7 @@ function AppInner() {
   // Full-page unauthenticated gate: NEVER show sidebar menu or login popup before authenticating
   if (!session.checked || (!session.authenticated && (!ssoError || ssoRetrying))) {
     return (
-      <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 20 }}>
-        <div className="card" style={{ maxWidth: 420, width: '100%', textAlign: 'center', padding: 28, margin: 0 }}>
-          <div className="login-hero-mark" style={{ margin: '0 auto 12px' }}>MP</div>
-          <h2 style={{ margin: '0 0 8px', fontSize: 18, fontWeight: 800 }}>MiniParts · Đang chuyển tới MiniSSO</h2>
-          <p className="muted" style={{ margin: 0 }}>
-            Đang đồng bộ phiên đăng nhập tập trung MiniSSO...
-          </p>
-        </div>
-      </div>
+      <PartsPending full scene="session" label="Đang đồng bộ phiên đăng nhập tập trung MiniSSO…" />
     );
   }
 
@@ -278,19 +280,19 @@ function AppInner() {
       >
         <Routes key={refreshTick}>
           <Route path="/" element={<DashboardPage {...pageProps} />} />
-          <Route path="/replenishment" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Hoạch định tái đặt hàng...</div>}><ReplenishmentPlannerPage {...pageProps} /></React.Suspense>} />
-          <Route path="/operations/reorder" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Hoạch định tái đặt hàng...</div>}><ReplenishmentPlannerPage {...pageProps} /></React.Suspense>} />
+          <Route path="/replenishment" element={<React.Suspense fallback={<PartsPending label="Đang tải Hoạch định tái đặt hàng…" />}><ReplenishmentPlannerPage {...pageProps} /></React.Suspense>} />
+          <Route path="/operations/reorder" element={<React.Suspense fallback={<PartsPending label="Đang tải Hoạch định tái đặt hàng…" />}><ReplenishmentPlannerPage {...pageProps} /></React.Suspense>} />
           <Route path="/operations/purchase-orders" element={<PurchaseOrdersPage {...pageProps} />} />
           <Route path="/operations/grn" element={<GrnReceivingPage {...pageProps} />} />
           <Route path="/operations/workshop" element={<WorkshopReqPage {...pageProps} />} />
           <Route path="/operations/core-returns" element={<CoreReturnsPage {...pageProps} />} />
           <Route path="/operations/transfers" element={<TransfersPage {...pageProps} />} />
-          <Route path="/cycle-counts" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Phiên kiểm kê chu kỳ...</div>}><CycleCountSessionPage {...pageProps} /></React.Suspense>} />
-          <Route path="/operations/cycle-counts" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Phiên kiểm kê chu kỳ...</div>}><CycleCountSessionPage {...pageProps} /></React.Suspense>} />
-          <Route path="/audit-trail" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Nhật ký Kiểm toán Diff...</div>}><AuditInspectorPage {...pageProps} /></React.Suspense>} />
+          <Route path="/cycle-counts" element={<React.Suspense fallback={<PartsPending label="Đang tải Phiên kiểm kê chu kỳ…" />}><CycleCountSessionPage {...pageProps} /></React.Suspense>} />
+          <Route path="/operations/cycle-counts" element={<React.Suspense fallback={<PartsPending label="Đang tải Phiên kiểm kê chu kỳ…" />}><CycleCountSessionPage {...pageProps} /></React.Suspense>} />
+          <Route path="/audit-trail" element={<React.Suspense fallback={<PartsPending label="Đang tải Nhật ký Kiểm toán Diff…" />}><AuditInspectorPage {...pageProps} /></React.Suspense>} />
           <Route path="/operations/b2b-orders" element={<B2BOrdersPage {...pageProps} />} />
           <Route path="/operations/movements" element={<MovementsPage {...pageProps} />} />
-          <Route path="/master/parts" element={<PartsMasterPage {...pageProps} />} />
+          <Route path="/master/parts" element={<PartsMasterPage {...pageProps} catalogActor={catalogActor} />} />
           <Route path="/master/warehouses" element={<WarehousesBinsPage {...pageProps} />} />
           <Route path="/master/bin-lots" element={<BinLotInventoryPage {...pageProps} />} />
           <Route path="/master/suppliers" element={<SuppliersMasterPage {...pageProps} />} />
@@ -318,7 +320,7 @@ function AppInner() {
           <Route path="/p2/quality-recall" element={<QualityRecallAndEInvoicePage {...pageProps} />} />
           <Route path="/p2/:docType/new" element={<PpptDocumentDetailPage namespace="p2" mode="new" {...pageProps} />} />
           <Route path="/p2/:docType/:id" element={<PpptDocumentDetailPage namespace="p2" mode="detail" {...pageProps} />} />
-          <Route path="/approval-matrix" element={<React.Suspense fallback={<div className="card" style={{ padding: 16 }}>Đang tải Ma trận Duyệt đa cấp...</div>}><ApprovalMatrixPage {...pageProps} /></React.Suspense>} />
+          <Route path="/approval-matrix" element={<React.Suspense fallback={<PartsPending label="Đang tải Ma trận Duyệt đa cấp…" />}><ApprovalMatrixPage {...pageProps} /></React.Suspense>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 

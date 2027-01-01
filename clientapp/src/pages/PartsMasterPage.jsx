@@ -15,6 +15,8 @@ import { Modal, PaginationBar, usePagination, rd } from '../components/UiCompone
 import { VersionHistoryDrawer } from '../components/AuditDiffComponents';
 import { VinaImageUploader } from '../vinacore-ui';
 import { PartIdentityPane, usePartIdentityWorkspace, identityFilters } from './PartIdentityPane';
+import { decodeNativePartList } from './partIdentityModel.mjs';
+import { PartsPending } from '../components/partsMotion.jsx';
 
 const EMPTY_PART = {
   sku: '',
@@ -42,7 +44,7 @@ const EMPTY_PART = {
   mediaUrls: '',
 };
 
-export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
+export function PartsMasterPage({ setSubbarActions, onOpenPart, flash, catalogActor }) {
   const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -56,10 +58,16 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
   const [form, setForm] = useState(EMPTY_PART);
   const [saving, setSaving] = useState(false);
   const [auditSku, setAuditSku] = useState(null);
-  const identity = usePartIdentityWorkspace(identityFilters(q, catFilter, whFilter, lowOnly), items);
+  const identity = usePartIdentityWorkspace(identityFilters(q, catFilter, whFilter, lowOnly), items, catalogActor);
+  const visibleItems = identity.listVisible ? items : [];
+  const visibleCategories = identity.listVisible ? categories : [];
+  const visibleWarehouses = identity.listVisible ? warehouses : [];
+  const visibleSuppliers = identity.listVisible ? suppliers : [];
 
   async function load() {
     const identityTicket = identity.beginList(identityFilters(q, catFilter, whFilter, lowOnly));
+    if (!identityTicket) return;
+    const read = {catalogIdentityRead:true,catalogCredential:identityTicket.owner.credential,signal:identityTicket.abort.signal};
     try {
       const qs = new URLSearchParams();
       if (q.trim()) qs.set('q', q.trim());
@@ -67,19 +75,23 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
       if (whFilter) qs.set('warehouse', whFilter);
       if (lowOnly) qs.set('lowStockOnly', 'true');
       const [res, cats, whs, sups] = await Promise.all([
-        api('/api/parts?' + qs.toString()),
-        api('/api/v1/master/categories'),
-        api('/api/v1/master/warehouses'),
-        api('/api/v1/master/suppliers'),
+        api('/api/parts?' + qs.toString(), read),
+        api('/api/v1/master/categories', read),
+        api('/api/v1/master/warehouses', read),
+        api('/api/v1/master/suppliers', read),
       ]);
-      const nextItems = res.items || [];
+      const nextItems = decodeNativePartList(res);
+      if (!nextItems || ![cats,whs,sups].every(x=>Array.isArray(x?.items))) {
+        identity.failList(identityTicket,'held');
+        return;
+      }
+      if (!identity.finishList(identityTicket,nextItems)) return;
       setItems(nextItems);
-      identity.finishList(identityTicket, nextItems);
-      setCategories(cats.items || []);
-      setWarehouses(whs.items || []);
-      setSuppliers(sups.items || []);
+      setCategories(cats.items);
+      setWarehouses(whs.items);
+      setSuppliers(sups.items);
     } catch (e) {
-      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+      if (identity.failList(identityTicket) && e.message !== 'AUTH_REQUIRED') flash(false, e.message);
     }
   }
 
@@ -116,7 +128,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
     load();
   }, []);
 
-  const { page, setPage, pageSize, setPageSize, total, totalPages, paged } = usePagination(items, 15);
+  const { page, setPage, pageSize, setPageSize, total, totalPages, paged } = usePagination(visibleItems, 15);
 
   function openEdit(p) {
     const extras = getPartMediaExtras(p.sku);
@@ -203,7 +215,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
 
   return (
     <>
-      <div className="filter-bar">
+      <div className="filter-bar parts-master-filters">
         <div className="f-item">
           <label>Tìm SKU / Mã OEM / Tên / Dòng xe</label>
           <input
@@ -217,7 +229,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           <label>Nhóm phụ tùng</label>
           <select value={catFilter} onChange={(e) => { identity.invalidate(); setCatFilter(e.target.value); }}>
             <option value="">Tất cả nhóm</option>
-            {categories.map((c) => (
+            {visibleCategories.map((c) => (
               <option key={c.code} value={c.name}>
                 {c.name}
               </option>
@@ -228,7 +240,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           <label>Kho hàng</label>
           <select value={whFilter} onChange={(e) => { identity.invalidate(); setWhFilter(e.target.value); }}>
             <option value="">Tất cả kho</option>
-            {warehouses.map((w) => (
+            {visibleWarehouses.map((w) => (
               <option key={w.code} value={w.code}>
                 {w.code}
               </option>
@@ -239,7 +251,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
           <input type="checkbox" checked={lowOnly} onChange={(e) => { identity.invalidate(); setLowOnly(e.target.checked); }} />
           <span>Chỉ hiện dưới MinStock</span>
         </label>
-        <button type="button" className="btn sm" onClick={load}>
+        <button type="button" className="btn sm" data-suite-action="" onClick={load}>
           Lọc dữ liệu
         </button>
         <button
@@ -250,7 +262,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
               'xlsx',
               'Danh muc Phu tung OEM',
               ['SKU', 'Mã OEM', 'Tên phụ tùng', 'Dòng xe', 'Kho', 'Kệ Bin', 'Giá vốn', 'Giá bán', 'Tồn', 'Khả dụng', 'Min', 'Max', 'ABC'],
-              items.map((p) => [
+              visibleItems.map((p) => [
                 p.sku,
                 p.oemCode || '',
                 p.name,
@@ -272,7 +284,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
         </button>
       </div>
 
-      <div className="card" style={{ padding: 0 }}>
+      <div className="card parts-master-table" style={{ padding: 0 }}>
         <div className="table-wrap">
           <table>
             <thead>
@@ -339,7 +351,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
                   </td>
                   <td className="right" onClick={(e) => e.stopPropagation()}>
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
-                      <button type="button" className="parts-id-control" data-part-identity={p.sku} aria-controls="parts-identity-pane" aria-pressed={identity.view.selected?.id === p.id && identity.view.selected?.sku === p.sku} disabled={!identity.canOpen(p)} onClick={(e) => identity.open(p, e.currentTarget)} onDoubleClick={(e) => e.stopPropagation()}>
+                      <button type="button" className="parts-id-control" data-suite-action="" data-part-identity={p.sku} aria-controls="parts-identity-pane" aria-pressed={identity.view.selected?.id === p.id && identity.view.selected?.sku === p.sku} disabled={!identity.canOpen(p)} onClick={(e) => identity.open(p, e.currentTarget)} onDoubleClick={(e) => e.stopPropagation()}>
                         Xem hồ sơ mã
                       </button>
                       <button type="button" className="btn xs ghost" onClick={() => setAuditSku(p.sku)}>
@@ -358,7 +370,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
               {paged.length === 0 && (
                 <tr>
                   <td colSpan={10} className="muted">
-                    Không tìm thấy phụ tùng phù hợp.
+                    {identity.listState==='loading'?<PartsPending compact label="Đang tải danh mục phụ tùng hiện tại…" />:identity.listState==='held'?<p role="status">Chưa xác minh được danh mục của phiên hiện tại. Hãy tải lại trang hoặc lọc lại dữ liệu.</p>:identity.listState==='error'?<p role="alert">Không tải được danh mục. Bấm Lọc dữ liệu để thử lại.</p>:identity.listState==='ready'?'Không tìm thấy phụ tùng phù hợp.':'Bấm Lọc dữ liệu để tải danh mục hiện tại.'}
                   </td>
                 </tr>
               )}
@@ -493,12 +505,12 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
               <div>
                 <label>Nhóm hàng</label>
                 <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-                  {categories.map((c) => (
+                  {visibleCategories.map((c) => (
                     <option key={c.code} value={c.name}>
                       {c.name}
                     </option>
                   ))}
-                  {!categories.some((c) => c.name === form.category) && <option value={form.category}>{form.category}</option>}
+                  {!visibleCategories.some((c) => c.name === form.category) && <option value={form.category}>{form.category}</option>}
                 </select>
               </div>
               <div>
@@ -509,7 +521,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
                 <label>Kho chính</label>
                 <select value={form.warehouseCode || ''} onChange={(e) => setForm({ ...form, warehouseCode: e.target.value })}>
                   <option value="">-- Chọn kho --</option>
-                  {warehouses.map((w) => (
+                  {visibleWarehouses.map((w) => (
                     <option key={w.code} value={w.code}>
                       {w.code} — {w.name}
                     </option>
@@ -528,7 +540,7 @@ export function PartsMasterPage({ setSubbarActions, onOpenPart, flash }) {
                 <label>NCC ưu tiên</label>
                 <select value={form.preferredSupplierCode} onChange={(e) => setForm({ ...form, preferredSupplierCode: e.target.value })}>
                   <option value="">-- Chọn NCC --</option>
-                  {suppliers.map((s) => (
+                  {visibleSuppliers.map((s) => (
                     <option key={s.code} value={s.code}>
                       {s.code} — {s.name}
                     </option>

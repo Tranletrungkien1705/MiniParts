@@ -1,0 +1,78 @@
+/* Parts counter: cobalt instrument rail, graphite type, paper ledger. Native
+   lookup evidence remains at center; motion never moves the selected SKU. */
+.parts-shell[data-suite-motion-root], .parts-pending {
+  --suite-chrome:#223757; --suite-hover:#304f80; --suite-chrome-ink:#f6f9ff;
+  --suite-rim:#738eaf; --suite-focus:#f5cf83; --suite-focus-light:#305eb7; --suite-press:#91b1df;
+  --suite-sheen:rgba(213,229,255,.24); --suite-action-sheen:rgba(48,94,183,.15);
+  --suite-paper:#f4f7fc; --suite-ink:#172b42; --suite-muted:#42546b; --suite-line:#cdd7e3;
+  --suite-wait-track:#cbd7e8; --suite-wait-accent:#305eb7;
+  --suite-boot-background:linear-gradient(154deg,#121c2b,#223757 82%);
+  --suite-boot-ink:#f6f9ff; --suite-boot-rim:#7893b7; --suite-boot-accent:#f5cf83; --suite-boot-muted:#d8e4f7;
+}
+html body .parts-shell[data-suite-motion-root] .vsky-topbar :is(.vc-tb-btn,.vrbac-btn,.vint-trigger-btn) {
+  background:#263d60; color:var(--suite-chrome-ink); border-color:#849cbe;
+}
+html body .parts-shell[data-suite-motion-root] .vsky-topbar :is(.vc-tb-btn,.vrbac-btn,.vint-trigger-btn):is(:hover,:focus-visible) {
+  background:var(--suite-hover); color:var(--suite-chrome-ink); border-color:var(--suite-focus);
+}
+.parts-shell .vc-subbar {
+  background:#f5f7fb; border-color:var(--suite-line); box-shadow:0 3px 9px #172b420a;
+}
+.parts-shell .parts-master-filters { align-items:end; min-width:0; }
+.parts-shell .parts-master-filters input:not([type="checkbox"]), .parts-shell .parts-master-filters select { min-height:44px; }
+.parts-shell .parts-master-table { min-width:0; max-width:100%; }
+.parts-shell .parts-master-table .table-wrap { max-width:100%; overflow-x:auto; }
+.parts-shell .parts-id-pane {
+  border-top-color:#305eb7; border-color:#cdd7e3; border-top-width:3px;
+  box-shadow:0 4px 20px -16px #172b42; scroll-margin-block-start:12px;
+}
+.parts-shell .parts-id-pane>header { background:#edf2f8; }
+.parts-shell .parts-id-record { background:#f3f6fa; border-color:#d2dae7; }
+.parts-shell .parts-id-pane:focus-visible, .parts-shell .parts-id-control:focus-visible { outline-color:#305eb7; }
+.parts-shell .parts-id-control { color:#223757; border-color:#647fa9; }
+.parts-shell .parts-id-control[aria-pressed="true"] { background:#e1eaf8; border-color:#305eb7; color:#172b42; }
+.parts-shell .parts-id-pane .parts-pending { min-height:80px; place-items:center start; padding:16px; }
+.parts-shell .parts-id-pane .parts-pending .suite-wait__mark { width:36px; }
+.parts-shell .parts-id-pane .parts-pending .suite-wait__copy p { margin:0; }
+.parts-shell .parts-id-pane .parts-pending .suite-wait__signal { gap:12px; }
+.parts-shell[data-parts-micro="off"] :is(.parts-id-control,[data-suite-action],.vsky-topbar button) { animation:none!important;transition:none!important; }
+@media(max-width:900px),(pointer:coarse) {
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar :is(.vc-tb-btn,.vrbac-btn,.vint-trigger-btn,.vefx-trigger-btn,.vsky-dd-item) {
+    min-height:44px;min-width:44px;touch-action:manipulation;
+  }
+  .parts-shell .parts-master-filters button, .parts-shell .parts-master-table button:not([disabled]), .parts-shell .parts-id-control { min-height:44px;min-width:44px;touch-action:manipulation; }
+  html:has(.parts-shell[data-suite-motion-root]) body > .vefx-popover-backdrop :is(.vefx-trigger-btn,.vefx-close-btn,.vefx-preset-item) { min-height:44px!important;min-width:44px;touch-action:manipulation; }
+}
+@media(max-width:820px) {
+  .parts-shell .parts-master-filters { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px; }
+  .parts-shell .parts-master-filters > .f-item:first-child, .parts-shell .parts-master-filters > .row { grid-column:1/-1; }
+  .parts-shell .parts-master-filters > .f-item { max-width:none!important;min-width:0;width:100%; }
+  .parts-shell .parts-master-filters > .f-item :is(input,select) { width:100%;max-width:100%; }
+  .parts-shell .parts-master-filters > button { width:100%;white-space:normal; }
+  .parts-shell .vc-subbar > .row { min-width:0;flex-wrap:wrap; }
+}
+@media(max-width:640px) {
+  html body .parts-shell[data-suite-motion-root] > .vsky-topbar {position:sticky;grid-template-columns:minmax(0,1fr);gap:4px;}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar-left {width:100%;min-height:44px;padding-inline-end:100px;box-sizing:border-box;}
+  html body .parts-shell[data-suite-motion-root] .vsky-brand-cluster {width:100%;min-width:0;gap:4px;}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar .vsky-brand {min-width:0;overflow:hidden;}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar .vsky-brand-name {display:inline!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar-right {position:static;gap:4px;}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar-right :is(.vc-tb-user,.vc-tb-logout) {position:absolute;top:4px;width:44px;min-width:44px;height:44px;min-height:44px;margin:0;padding:0;justify-content:center;}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar-right .vc-tb-user {right:calc(max(10px,env(safe-area-inset-right)) + 48px);}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar-right .vc-tb-logout {right:max(10px,env(safe-area-inset-right));}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar .vc-tb-search {min-width:44px;width:44px;padding:0;justify-content:center;}
+  html body .parts-shell[data-suite-motion-root] .vsky-topbar .vrbac-btn {display:inline-flex!important;}
+  .parts-shell .vc-subbar .breadcrumb { min-width:0;flex-wrap:wrap;overflow-wrap:anywhere; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .parts-shell :is(.parts-id-control,[data-suite-action]) {animation:none!important;transition:none!important;}
+}
+
+/* The app tokens also serve inline panels. Reapply the intended boot palette
+   at higher specificity so the full dark authentication stage stays legible. */
+.parts-pending.suite-wait--full {
+  --suite-muted:var(--suite-boot-muted);
+  --suite-wait-track:var(--suite-boot-rim);
+  --suite-wait-accent:var(--suite-boot-accent);
+}
