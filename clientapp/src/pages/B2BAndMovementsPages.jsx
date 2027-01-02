@@ -1,6 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, downloadExport, exportCurrentTable, fmtDT, fmtMoney } from '../api';
 import { Drawer, Modal, PaginationBar, usePagination, rd } from '../components/UiComponents';
+import { PartsPending } from '../components/partsMotion.jsx';
+import { STOCK_CARD_CREDENTIAL_EVENT, stockCardFilterKey, stockCardPath, stockCardOwner, sameStockCardOwner, decodeStockCard } from './stockCardModel.mjs';
+import './stockCardWorkspace.css';
 
 const VI_STATUS = {
   Draft: ['Bản nháp', 'secondary'],
@@ -585,42 +588,106 @@ export function B2BOrdersPage({ setSubbarActions, flash }) {
 }
 
 // ===== 2. THẺ KHO & NHẬT KÝ NHẬP XUẤT TỒN =====
-export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
-  const [items, setItems] = useState([]);
+export function MovementsPage({ setSubbarActions, onOpenPart, movementActor }) {
   const [sku, setSku] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [whFilter, setWhFilter] = useState('');
-
+  const filters = {sku,type:typeFilter,warehouse:whFilter};
+  const filterKey = stockCardFilterKey(filters);
+  const latest = useRef({}); latest.current = {movementActor,filters,filterKey};
+  const alive = useRef(true), active = useRef(null), receipt = useRef(null);
+  const revoked = useRef(false), leftDocument = useRef(false);
+  const previousActor = useRef(movementActor);
+  const [state,setState] = useState({phase:'idle'});
+  const ownerNow = () => stockCardOwner(latest.current.movementActor, revoked.current || leftDocument.current);
+  const currentReceipt = () => {
+    const value=receipt.current;
+    return value && sameStockCardOwner(value.owner,ownerNow()) && value.filterKey===latest.current.filterKey ? value : null;
+  };
+  const visible = state.phase==='ready' && state.receipt===currentReceipt() ? state.receipt : null;
+  const visibleItems = visible?.data.items ?? [];
+  const phase = visible ? 'ready' : !ownerNow() ? 'held' : state.phase==='ready' ? 'idle' : state.phase;
+  const pag = usePagination(visibleItems,15);
+  const invalidate = (next='idle') => {
+    active.current?.abort.abort(); active.current=null; receipt.current=null;
+    if(alive.current) setState({phase:next});
+  };
+  const edit = (setter,value) => { invalidate(ownerNow()?'idle':'held'); pag.setPage(1); setter(value); };
   async function load() {
+    const owner=ownerNow(),draft=latest.current, path=stockCardPath(draft.filters);
+    invalidate(owner&&path?'loading':'held'); pag.setPage(1);
+    if(!owner||!path) return;
+    const ticket={owner,filterKey:draft.filterKey,filters:{...draft.filters},abort:new AbortController()};
+    active.current=ticket;
+    const current=()=>alive.current && active.current===ticket && !ticket.abort.signal.aborted &&
+      sameStockCardOwner(ticket.owner,ownerNow()) && latest.current.filterKey===ticket.filterKey;
     try {
-      const qs = new URLSearchParams({ take: '500' });
-      if (sku.trim()) qs.set('sku', sku.trim());
-      if (typeFilter) qs.set('movementType', typeFilter);
-      if (whFilter) qs.set('warehouse', whFilter);
-      const res = await api('/api/stock-card?' + qs.toString());
-      setItems(res.items || []);
-    } catch (e) {
-      if (e.message !== 'AUTH_REQUIRED') flash(false, e.message);
+      const raw=await api(path,{stockCardRead:true,stockCardCredential:owner.credential,signal:ticket.abort.signal});
+      if(!current()) return;
+      const data=decodeStockCard(raw,ticket.filters);
+      active.current=null;
+      if(!data){setState({phase:'held'});return;}
+      const accepted={owner:ticket.owner,filterKey:ticket.filterKey,data};
+      receipt.current=accepted; setState({phase:'ready',receipt:accepted});
+    } catch(e) {
+      if(!current()) return;
+      active.current=null;
+      setState({phase:e?.message==='AUTH_REQUIRED'?'held':'error'});
     }
   }
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  useEffect(() => {
+  useLayoutEffect(()=>{
+    if(previousActor.current!==movementActor){
+      previousActor.current=movementActor;
+      invalidate('held');
+    }
+  },[movementActor]);
+  useEffect(()=>{
+    alive.current=true;
+    const auth=()=>{revoked.current=true;invalidate('held');};
+    const pagehide=()=>{leftDocument.current=true;invalidate('held');};
+    const hold=()=>invalidate('held');
+    const hidden=()=>{if(document.hidden)hold();};
+    const storage=event=>{if(event.key===null||event.key==='miniparts_apikey')hold();};
+    const check=()=>{
+      const ticket=active.current||receipt.current;
+      if(ticket&&!sameStockCardOwner(ticket.owner,ownerNow()))hold();
+    };
+    window.addEventListener('vina:auth-changed',auth);
+    window.addEventListener(STOCK_CARD_CREDENTIAL_EVENT,hold);
+    window.addEventListener('storage',storage);
+    window.addEventListener('pagehide',pagehide);
+    window.addEventListener('popstate',hold);
+    window.addEventListener('hashchange',hold);
+    document.addEventListener('visibilitychange',hidden);
+    // Local owner comparison only, never a background read. Native save event handles its own key change immediately.
+    const watch=window.setInterval(check,500);
+    let mounted=true;
+    queueMicrotask(()=>{if(mounted)load();});
+    return ()=>{
+      mounted=false;alive.current=false;active.current?.abort.abort();active.current=null;receipt.current=null;
+      window.clearInterval(watch);
+      window.removeEventListener('vina:auth-changed',auth);
+      window.removeEventListener(STOCK_CARD_CREDENTIAL_EVENT,hold);
+      window.removeEventListener('storage',storage);
+      window.removeEventListener('pagehide',pagehide);
+      window.removeEventListener('popstate',hold);
+      window.removeEventListener('hashchange',hold);
+      document.removeEventListener('visibilitychange',hidden);
+    };
+  },[]);
+  useLayoutEffect(()=>{
+    if(!visible||!visible.data.items.length){setSubbarActions(null);return;}
     setSubbarActions(
       <>
         <button
           type="button"
           className="btn ghost sm"
-          onClick={() =>
-            exportCurrentTable(
+          onClick={() => { const accepted=currentReceipt(); if(accepted!==visible) return; const items=accepted.data.items; return exportCurrentTable(
               'xlsx',
               'The kho Nhap Xuat Ton',
               ['Thời gian', 'Mã phụ tùng', 'Tên phụ tùng', 'Loại giao dịch', 'Số lượng', 'Tồn sau', 'Chứng từ', 'Kho', 'Diễn giải'],
               items.map((m) => [fmtDT(m.at), m.sku, m.partName, viStatusLabel(m.movementType), m.qty, m.balanceAfter, m.refNo || '', m.warehouseCode, m.note || ''])
-            )
+            ); }
           }
         >
           Xuất Excel thẻ kho
@@ -628,33 +695,48 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
         <button
           type="button"
           className="btn ghost sm"
-          onClick={() =>
-            exportCurrentTable(
+          onClick={() => { const accepted=currentReceipt(); if(accepted!==visible) return; const items=accepted.data.items; return exportCurrentTable(
               'pdf',
               'SO THE KHO & NHAT KY NHAP XUAT TON',
               ['Thời gian', 'Mã phụ tùng', 'Loại giao dịch', 'Số lượng', 'Tồn sau', 'Chứng từ', 'Kho'],
               items.slice(0, 120).map((m) => [fmtDT(m.at), m.sku, viStatusLabel(m.movementType), m.qty > 0 ? `+${m.qty}` : `${m.qty}`, m.balanceAfter, m.refNo || '—', m.warehouseCode])
-            )
+            ); }
           }
         >
           In PDF thẻ kho
         </button>
       </>
     );
-  }, [items]);
+    return ()=>setSubbarActions(null);
+  },[visible,setSubbarActions]);
 
-  const pag = usePagination(items, 15);
-
+  const openPart = (m) => {
+    const accepted=currentReceipt();
+    if(accepted && accepted.data.items.includes(m)) onOpenPart(m.sku);
+  };
+  const phaseText={
+    idle:'Bộ lọc đã thay đổi. Bấm Lọc thẻ kho để đọc lại.',
+    held:'Chưa xác minh được dữ liệu theo phiên hoặc bộ lọc hiện tại. Bấm Lọc thẻ kho sau khi kiểm tra phiên.',
+    error:'Chưa tải được thẻ kho. Không dùng dữ liệu lần đọc trước.',
+  };
   return (
-    <>
-      <div className="filter-bar">
-        <div className="f-item">
-          <label>Lọc theo mã phụ tùng</label>
-          <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="VD: PT-OIL-5W30..." />
+    <section className="mp-stockcard-workspace" data-stockcard-phase={phase} aria-labelledby="mp-stockcard-heading">
+      <header className="mp-stockcard-intro">
+        <div>
+          <span className="mp-stockcard-kicker">Nhật ký nhập · xuất · tồn</span>
+          <h2 id="mp-stockcard-heading">Thẻ kho</h2>
+          <p>Tra cứu phát sinh đã ghi sổ theo mã phụ tùng, loại giao dịch và kho.</p>
         </div>
-        <div className="f-item" style={{ maxWidth: 230 }}>
-          <label>Loại giao dịch</label>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+        <span className="mp-stockcard-read-label">Chỉ đọc lịch sử</span>
+      </header>
+      <form className="mp-stockcard-filters" onSubmit={e=>{e.preventDefault();load();}}>
+        <div className="f-item">
+          <label htmlFor="mp-stockcard-sku">Mã phụ tùng (khớp một phần)</label>
+          <input id="mp-stockcard-sku" value={sku} onChange={e=>edit(setSku,e.target.value)} placeholder="VD: PT-OIL-5W30..." />
+        </div>
+        <div className="f-item">
+          <label htmlFor="mp-stockcard-type">Loại giao dịch</label>
+          <select id="mp-stockcard-type" value={typeFilter} onChange={e=>edit(setTypeFilter,e.target.value)}>
             <option value="">Tất cả loại giao dịch</option>
             <option value="IN">Nhập kho (+)</option>
             <option value="OUT">Xuất kho (-)</option>
@@ -666,58 +748,56 @@ export function MovementsPage({ setSubbarActions, onOpenPart, flash }) {
             <option value="CYCLE_ADJUST">Điều chỉnh kiểm kê</option>
             <option value="ORDER_OUT">Xuất đơn bán sỉ đại lý</option>
             <option value="RMA_IN">Nhập hàng đại lý trả lại (+)</option>
+            <option value="ORDER_CANCEL">Hoàn kho hủy đơn</option>
           </select>
         </div>
-        <div className="f-item" style={{ maxWidth: 160 }}>
-          <label>Kho</label>
-          <input value={whFilter} onChange={(e) => setWhFilter(e.target.value)} placeholder="KHO-PT01" />
+        <div className="f-item">
+          <label htmlFor="mp-stockcard-warehouse">Kho (đúng mã)</label>
+          <input id="mp-stockcard-warehouse" value={whFilter} onChange={e=>edit(setWhFilter,e.target.value)} placeholder="KHO-PT01" />
         </div>
-        <button type="button" className="btn sm" onClick={load}>
-          Lọc thẻ kho
-        </button>
+        <button type="submit" className="btn sm mp-stockcard-filter-button" disabled={!ownerNow()}>Lọc thẻ kho</button>
+      </form>
+      <div className="mp-stockcard-state" data-pending={phase==='loading'} aria-busy={phase==='loading'}>
+        {phase==='loading' ? <PartsPending compact label="Đang đọc thẻ kho…" /> : visible ? (
+          <div role="status">
+            <strong>{visible.data.count.toLocaleString('vi-VN')} / {visible.data.totalCount.toLocaleString('vi-VN')} phát sinh phù hợp</strong>
+            <span>{visible.data.limited?'Đã đọc tối đa 500 phát sinh mới nhất; không phải toàn bộ lịch sử.':'Đã đọc các phát sinh phù hợp trong lần đọc này.'}</span>
+          </div>
+        ) : <div role={phase==='error'?'alert':'status'}><strong>{phaseText[phase]||phaseText.held}</strong><span>Không hiện hoặc xuất lại kết quả cũ.</span></div>}
       </div>
-
-      <div className="card" style={{ padding: 0 }}>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Thời gian</th>
-                <th>Mã phụ tùng</th>
-                <th>Tên phụ tùng</th>
-                <th>Loại giao dịch</th>
-                <th className="right">Số lượng</th>
-                <th className="right">Tồn sau</th>
-                <th>Chứng từ</th>
-                <th>Kho</th>
-                <th>Diễn giải</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pag.paged.map((m) => (
-                <tr key={m.id} {...rd(m, () => onOpenPart(m.sku))}>
-                  <td className="mono">{fmtDT(m.at)}</td>
-                  <td className="mono">
-                    <b>{m.sku}</b>
-                  </td>
-                  <td>{m.partName}</td>
-                  <td>
-                    <ViStatusBadge status={m.movementType} />
-                  </td>
-                  <td className="right tnum">
-                    <b>{m.qty > 0 ? `+${m.qty}` : m.qty}</b>
-                  </td>
-                  <td className="right tnum">{m.balanceAfter}</td>
-                  <td className="mono">{m.refNo || '—'}</td>
-                  <td className="mono">{m.warehouseCode}</td>
-                  <td>{m.note || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <p className="mp-stockcard-explain">Tồn sau là số tồn tổng của SKU được ghi nhận tại lần phát sinh, không phải tồn riêng của kho trên dòng hoặc số hiện tại. Không cộng các dòng khác mã, khác kho hay khác thời điểm.</p>
+      {visible && visibleItems.length>0 && <p className="mp-stockcard-explain" data-stockcard-export-scope>Excel: toàn bộ {visible.data.count} dòng của lần đọc này (tối đa 500). PDF: {Math.min(120,visible.data.count)} dòng mới nhất của lần đọc này (tối đa 120).</p>}
+      {visible && visibleItems.length===0 && <div className="mp-stockcard-empty" role="status">Không có phát sinh phù hợp với bộ lọc đã đọc.</div>}
+      {visible && visibleItems.length>0 && (
+        <div className="mp-stockcard-ledger">
+          <div className="mp-stockcard-table-wrap">
+            <table className="mp-stockcard-table" role="table">
+              <thead><tr role="row">
+                <th scope="col">Thời gian</th><th scope="col">Mã phụ tùng</th><th scope="col">Tên phụ tùng</th>
+                <th scope="col">Loại giao dịch</th><th scope="col" className="right">Số lượng</th>
+                <th scope="col" className="right">Tồn sau ghi sổ (SKU)</th><th scope="col">Chứng từ</th>
+                <th scope="col">Kho</th><th scope="col">Diễn giải</th>
+              </tr></thead>
+              <tbody>
+                {pag.paged.map(m=>(
+                  <tr key={m.id} role="row" {...rd(m,()=>openPart(m))}>
+                    <td className="mono" role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Thời gian</span>{fmtDT(m.at)}</td>
+                    <td className="mono" role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Mã phụ tùng</span><button type="button" className="mp-stockcard-part-link" aria-label={'Xem phụ tùng '+m.sku} onDoubleClick={e=>e.stopPropagation()} onClick={()=>openPart(m)}>{m.sku}</button></td>
+                    <td role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Tên phụ tùng</span>{m.partName}</td>
+                    <td role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Loại giao dịch</span><ViStatusBadge status={m.movementType}/></td>
+                    <td className="right tnum" role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Số lượng</span><b className="mp-stockcard-qty" data-direction={m.qty>0?'in':m.qty<0?'out':'zero'}>{m.qty>0?'+'+m.qty:m.qty}</b></td>
+                    <td className="right tnum" role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Tồn sau ghi sổ (SKU)</span>{m.balanceAfter}</td>
+                    <td className="mono" role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Chứng từ</span>{m.refNo||'—'}</td>
+                    <td className="mono" role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Kho</span>{m.warehouseCode}</td>
+                    <td className="mp-stockcard-note" role="cell"><span aria-hidden="true" className="mp-stockcard-mobile-label">Diễn giải</span>{m.note||'—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <PaginationBar {...pag} onPageChange={pag.setPage} onPageSizeChange={pag.setPageSize} />
         </div>
-        <PaginationBar {...pag} onPageChange={pag.setPage} onPageSizeChange={pag.setPageSize} />
-      </div>
-    </>
+      )}
+    </section>
   );
 }

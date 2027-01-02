@@ -401,6 +401,7 @@ export function Layout({
                 className="btn sm"
                 onClick={() => {
                   localStorage.setItem('miniparts_apikey', apiKeyInput.trim() || 'demo-parts');
+                  window.dispatchEvent(new Event('miniparts:warehouse-credential-changed'));
                   setSessionModalOpen(false);
                   flash(true, 'Đã cập nhật khóa kết nối kho.');
                 }}

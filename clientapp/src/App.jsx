@@ -291,7 +291,7 @@ function AppInner() {
           <Route path="/operations/cycle-counts" element={<React.Suspense fallback={<PartsPending label="Đang tải Phiên kiểm kê chu kỳ…" />}><CycleCountSessionPage {...pageProps} /></React.Suspense>} />
           <Route path="/audit-trail" element={<React.Suspense fallback={<PartsPending label="Đang tải Nhật ký Kiểm toán Diff…" />}><AuditInspectorPage {...pageProps} /></React.Suspense>} />
           <Route path="/operations/b2b-orders" element={<B2BOrdersPage {...pageProps} />} />
-          <Route path="/operations/movements" element={<MovementsPage {...pageProps} />} />
+          <Route path="/operations/movements" element={<MovementsPage {...pageProps} movementActor={catalogActor} />} />
           <Route path="/master/parts" element={<PartsMasterPage {...pageProps} catalogActor={catalogActor} />} />
           <Route path="/master/warehouses" element={<WarehousesBinsPage {...pageProps} />} />
           <Route path="/master/bin-lots" element={<BinLotInventoryPage {...pageProps} />} />
