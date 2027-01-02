@@ -37,6 +37,26 @@ const ReplenishmentPlannerPage = React.lazy(() => import('./pages/ReplenishmentP
 const CycleCountSessionPage = React.lazy(() => import('./pages/CycleCountSessionPage'));
 const AuditInspectorPage = React.lazy(() => import('./pages/AuditInspectorPage'));
 
+
+// A phone rail slot, rather than a floating control over the stock-card form.
+// Only this app's closed-shadow launcher consumes these inherited rail values.
+const PARTS_PHONE_COPILOT_CSS = `
+@supports selector(:has(*)) {
+  @media (min-width:320px) and (max-width:390px) {
+    .vc-copilot-fab {
+      top:var(--parts-phone-copilot-top,52px); bottom:auto;
+      right:max(10px,env(safe-area-inset-right,0px));
+      width:44px; min-width:44px; height:44px; min-height:44px;
+      box-sizing:border-box; padding:0; border-radius:12px;
+      z-index:var(--parts-phone-copilot-layer,61);
+      background:#263d60; color:#f6f9ff; border:1px solid #849cbe; box-shadow:none;
+    }
+    .vc-copilot-fab:hover { background:#304f80; }
+    .vc-copilot-fab:focus-visible { outline:2px solid #f5cf83; outline-offset:2px; }
+  }
+}
+`;
+
 function AppInner() {
   const location = useLocation();
   const [session, setSession] = useState({
@@ -334,6 +354,7 @@ function AppInner() {
       </Layout>
 
       <VinaCopilotDrawer
+        launcherCss={PARTS_PHONE_COPILOT_CSS}
         key={session?.email || 'guest'}
         apiBase=""
         botName="PartsCopilot"

@@ -76,3 +76,29 @@ html body .parts-shell[data-suite-motion-root] .vsky-topbar :is(.vc-tb-btn,.vrba
   --suite-wait-track:var(--suite-boot-rim);
   --suite-wait-accent:var(--suite-boot-accent);
 }
+
+/* Match the actual native two-row phone rail: 4px inset + 44px first
+   row + 4px gap. Use the second row's trailing slot, not form space;
+   optional native controls may wrap at their existing touch widths. */
+@supports selector(:has(*)) {
+  @media (min-width:320px) and (max-width:390px) {
+    html:has(.parts-shell[data-suite-motion-root]) {
+      --parts-phone-copilot-top:calc(4px + 44px + 4px);
+    }
+    html body .parts-shell[data-suite-motion-root] .vsky-topbar-right {
+      width:100%; box-sizing:border-box; padding-inline-end:48px;
+    }
+    /* In active ambient presets the main itself is z=1. A native modal
+       inside main must escape the sticky header's z=60 while open. */
+    html[data-vc-effect]:not([data-vc-effect="clean"]) body .parts-shell[data-suite-motion-root] > .vsky-main:has(:is(.drawer-bg,.modal-bg)) {
+      z-index:65;
+    }
+    /* The Copilot shadow host is a sibling of PartsChrome. Non-clean
+       effects stack that shell at z=1; its native dialogs must still win.
+       Restore the launcher's normal layer on removal of the real overlay. */
+    html:has(.parts-shell[data-suite-motion-root] :is(.modal-bg,.drawer-bg,.vsky-drawer-backdrop,.vrbac-backdrop,.vrbac-403-overlay,.vc-pop)),
+    html:has(.parts-shell[data-suite-motion-root]):has(> body > :is(.vefx-popover-backdrop,.vint-backdrop,.vrbac-backdrop)) {
+      --parts-phone-copilot-layer:0;
+    }
+  }
+}

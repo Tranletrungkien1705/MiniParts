@@ -145,6 +145,7 @@ export function VinaCopilotDrawer({
   ssoLoginUrl = null,
   defaultOpen = false,
   useClosedShadow = true,
+  launcherCss = '',
   edgeClient = null,
   onActionConfirmed = null,
   onClientAction = null,
@@ -576,7 +577,7 @@ export function VinaCopilotDrawer({
   const isStreaming = Boolean(streamingState);
 
   return (
-    <VinaSecureShadowHost enabled={useClosedShadow}>
+    <VinaSecureShadowHost enabled={useClosedShadow} extraCss={launcherCss}>
       <button
         type="button"
         className="vc-copilot-fab"
